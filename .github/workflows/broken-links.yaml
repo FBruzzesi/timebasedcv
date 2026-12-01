@@ -18,5 +18,5 @@ jobs:
         with:
           persist-credentials: false
       - name: Markup Link Checker (mlc)
-        uses: becheran/mlc@7ec24825cefe0c9c8c6bac48430e1f69e3ec356e # v1.2.0
+        uses: becheran/mlc@b74268b49f87c6aaf6ee8d4c6a48d9250cb95b01 # v2.0.0
         # from https://github.com/becheran/mlc
