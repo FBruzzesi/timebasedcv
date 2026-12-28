@@ -165,6 +165,11 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         self.size_: int = wrap_time_series(time_series).shape[0]
         self.n_splits: int = self.splitter.n_splits_of(time_series=time_series, start_dt=start_dt, end_dt=end_dt)
 
+    # pyright infers `LiteralString` for the untyped scikit-learn method.
+    def __repr__(self: Self) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Show the splitter settings, which the scikit-learn `__repr__` prints as `None`."""
+        return f"{type(self).__name__}({self.splitter!r}, start_dt_ = {self.start_dt_}, end_dt_ = {self.end_dt_})"
+
     # `object` as scikit-learn passes whatever the user gave to `fit`.
     def split(
         self: Self,

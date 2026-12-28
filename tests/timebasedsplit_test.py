@@ -136,6 +136,7 @@ def test_core_init(
             f"\n    gap_ = {kwargs['gap']}"
             f"\n    stride_ = {kwargs['stride'] or kwargs['forecast_horizon']}"
             f"\n    window_ = {kwargs['window']}"
+            f"\n    mode_ = {kwargs['mode']}"
             "\n)"
         )
 

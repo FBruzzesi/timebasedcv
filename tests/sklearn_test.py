@@ -100,3 +100,15 @@ def test_cv_splitter_validates_shape_only_arrays() -> None:
 
     with pytest.raises(ValueError, match=err_msg_shape):
         TimeBasedCVSplitter._validate_split_args(size=SIZE, X=ShapeOnly())
+
+
+def test_cv_splitter_repr(base_kwargs: CvKwargs, generate_test_data: GeneratedTestData) -> None:
+    """The repr shows the actual settings."""
+    start_dt, _, time_series, _, _ = generate_test_data
+    kwargs: CvKwargs = {**base_kwargs, "mode": "backward"}
+    result = repr(TimeBasedCVSplitter(time_series=time_series, start_dt=start_dt, **kwargs))
+
+    assert result.startswith("TimeBasedCVSplitter(")
+    assert f"train_size_ = {kwargs['train_size']}" in result
+    assert "mode_ = backward" in result
+    assert result.endswith(f", start_dt_ = {start_dt}, end_dt_ = None)")
