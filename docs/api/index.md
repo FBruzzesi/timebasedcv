@@ -1,8 +1,13 @@
-# API Reference
+# Reference
 
-The API reference is automatically generated from the docstrings in the code. The following sections are available:
+General information:
 
-- [timebasedcv](../api/timebasedcv.md)
-- [timebasedcv.core](../api/core.md)
-- [timebasedcv.sklearn](../api/sklearn.md)
-- [timebasedcv.splitstate](../api/splitstate.md)
+- [Parameters](parameters.md)
+- [Supported inputs and dependencies](supported-inputs.md)
+
+Classes and methods:
+
+- [timebasedcv](timebasedcv.md)
+- [timebasedcv.core](core.md)
+- [timebasedcv.sklearn](sklearn.md)
+- [timebasedcv.splitstate](splitstate.md)

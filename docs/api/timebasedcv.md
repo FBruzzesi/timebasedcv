@@ -1,6 +1,6 @@
 # `timebasedcv`
 
-Here are the top-level classes available in timebasedcv.
+These are the top-level classes of `timebasedcv`.
 
 ::: timebasedcv.core.TimeBasedSplit
     options:

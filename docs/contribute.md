@@ -1,94 +1,80 @@
-# Contributing 👏
+# Contribute to the project
 
-## Guidelines 💡
+This guide shows how to change the code or the docs, and how to send your change.
 
-We welcome contributions to the library! If you have a bug fix or new feature that you would like to contribute,
-please follow the steps below:
+You must have [uv](https://docs.astral.sh/uv/getting-started/installation/){:target="_blank"} and `make`. If you do not have
+`make`, copy the commands from the
+[Makefile](https://github.com/FBruzzesi/timebasedcv/blob/main/Makefile){:target="_blank"}.
 
-1. Check the [existing issues](https://github.com/FBruzzesi/timebasedcv/issues){:target="_blank"} and/or
-    [open a new one](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"} to discuss the problem and
-    potential solutions.
-2. [Fork the repository](https://github.com/FBruzzesi/timebasedcv/fork){:target="_blank"} on GitHub.
-3. [Clone the repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository){:target="_blank"}
-    to your local machine.
-4. Create a new branch for your bug fix or feature.
-5. Make your changes and test them thoroughly, making sure that it passes all current tests.
-6. Commit your changes and push the branch to your fork.
-7. [Open a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request){:target="_blank"} on the main repository.
+## Prepare the change
 
-## Submitting Pull Requests 🎯
+1. Look for your problem in the
+    [open issues](https://github.com/FBruzzesi/timebasedcv/issues){:target="_blank"}. If it is not there,
+    [open an issue](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"} and describe it.
+2. [Fork the repository](https://github.com/FBruzzesi/timebasedcv/fork){:target="_blank"}.
+3. [Clone your fork](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository){:target="_blank"}
+    to your computer.
+4. Make a new branch.
+5. Install the hooks. They examine the format of the code at each commit:
 
-When submitting a pull request, please make sure that you've followed the steps above and that your code has been
-thoroughly tested. Also, be sure to include a brief summary of the changes you've made and a reference to any issues
-that your pull request resolves.
+    ```bash
+    uvx prek install
+    ```
 
-## Code formatting 🚀
+## Change the code
 
-**timebasedcv** uses [ruff](https://docs.astral.sh/ruff/){:target="_blank"} for both formatting and linting.
-Specific settings are declared in the [pyproject.toml file](https://github.com/FBruzzesi/timebasedcv/blob/3ddead232c2243c8129f6b599b28e486bdd87b3b/pyproject.toml#L75){:target="_blank"}.
-
-To format the code, you can run the following commands:
-
-=== "with Make"
+1. Make your change, and add tests to the `tests` folder.
+2. Format and lint the code with [ruff](https://docs.astral.sh/ruff/){:target="_blank"}:
 
     ```bash
     make lint
     ```
 
-=== "without Make"
+3. Run the tests and the docstring examples:
 
     ```bash
-    uvx ruff version
-    uvx ruff format src tests
-    uvx ruff check src tests --fix
-    uvx ruff clean
+    make test
     ```
 
-As part of the checks on pull requests, it is checked whether the code follows those standards.
-To ensure that the standard is met, it is recommended to install [prek](https://prek.j178.dev/){:target="_blank"} to run pre-commit hooks:
+4. Run the type checkers:
 
-```bash
-python -m pip install prek
-prek install
-```
+    ```bash
+    make typing
+    ```
 
-## Testing 🧪
+## Change the docs
 
-Once you are done with changes, you should:
+The docs use [Zensical](https://zensical.org/){:target="_blank"}. Their structure is
+[Diátaxis](https://diataxis.fr/){:target="_blank"}: put each page in the tutorial, how-to, reference or explanation
+section.
 
-- add tests for the new features in the `/tests` folder
-- make sure that new features do not break existing codebase by running tests:
+1. Write short sentences in the active voice. Use one term for each thing. We use the writing rules of
+    [ASD-STE100](https://www.asd-ste100.org/){:target="_blank"} as a guide.
+2. To run an example during the build, add `exec="yes"` to its Python block. Do not write the output by hand:
 
-    === "with Make"
+    ````markdown
+    ```python exec="yes" source="above" result="text" session="my-page"
+    print("The build adds this output to the page")
+    ```
+    ````
 
-        ```bash
-        make test
-        ```
+    Blocks with the same `session` share their variables. To use the example data, include `docs/snippets/data.py`.
 
-    === "without Make"
-
-        ```bash
-        pytest tests -n auto
-        ```
-
-## Docs 📑
-
-The documentation is generated using [zensical](https://zensical.org/){:target="_blank"},
-the API part uses [mkdocstrings](https://mkdocstrings.github.io/){:target="_blank"}.
-
-To preview the documentation locally:
-
-=== "with Make"
+3. If you add a page, add it to `nav` in `zensical.toml`.
+4. Look at the result. `make` uses Python 3.12 for the docs, in the `.venv-docs` environment:
 
     ```bash
     make docs-serve
     ```
 
-=== "without Make"
+5. Build the docs. This command fails if an example fails:
 
     ```bash
-    uv run --group docs zensical serve
+    make docs-build
     ```
 
-If a new feature or a breaking change is developed, then we suggest to update documentation in the `/docs` folder as
-well, in order to describe how this can be used from a user perspective.
+## Send the change
+
+1. Commit your change, and push the branch to your fork.
+2. [Open a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request){:target="_blank"}.
+    Give a summary of the change, and a link to the issue.
