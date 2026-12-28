@@ -429,6 +429,16 @@ def test_split_boundaries_backward_rolling() -> None:
         assert split.forecast_end == forecast_end
 
 
+def test_backward_rolling_months_from_month_end() -> None:
+    """Months of different lengths do not stop the generation of backward rolling splits early."""
+    expected_splits = 36
+    cv = TimeBasedSplit(frequency="months", train_size=3, forecast_horizon=1, window="rolling", mode="backward")
+    splits = list(cv._splits_from_period(date(2020, 1, 1), date(2023, 4, 30)))
+
+    assert len(splits) == expected_splits
+    assert splits[-1].train_start == date(2020, 1, 28)
+
+
 def test_split_boundaries_forward_expanding() -> None:
     """Asserts exact SplitState boundaries for forward expanding splits with known parameters."""
     expected_splits = 6
