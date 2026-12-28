@@ -18,20 +18,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          python-version: "3.12"
           enable-cache: "true"
           cache-suffix: "3.12"
           cache-dependency-glob: "pyproject.toml"
       - name: prek install autoupdate
-        run: |
-          uv pip install prek --system
-          prek auto-update
+        run: uvx prek update
       - name: Commit and push changes
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
