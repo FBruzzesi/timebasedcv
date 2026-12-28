@@ -3,7 +3,9 @@ from __future__ import annotations
 from contextlib import nullcontext as does_not_raise
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, TypeAlias, TypedDict, get_args
+from unittest.mock import patch
 
+import dask.array as da
 import narwhals.stable.v1 as nw
 import numpy as np
 import pandas as pd
@@ -35,6 +37,8 @@ if TYPE_CHECKING:
         for arrays, state in cv.split(frame, time_series=series, return_splitstate=True):
             assert_type(arrays, tuple[pl.DataFrame, pl.DataFrame])
             assert_type(state, SplitState[date])
+        for _, state_ts in cv.split(frame, time_series=series, start_dt=ts, return_splitstate=True):
+            assert_type(state_ts, SplitState[pd.Timestamp])
         assert_type(SplitState(ts, ts, ts, ts), SplitState[pd.Timestamp])
 
 
@@ -253,6 +257,20 @@ def test_core_splits_from_period_invalid(base_kwargs: CvKwargs) -> None:
     with pytest.raises(ValueError, match=err_msg_no_time):  # noqa: PT012
         cv = _CoreTimeBasedSplit(**base_kwargs)
         cv.n_splits_of(start_dt=start_dt)
+
+
+def test_n_splits_of_single_bound(base_kwargs: CvKwargs) -> None:
+    """`n_splits_of` agrees with `split` when only one of the bounds is inferred."""
+    cv = TimeBasedSplit(**base_kwargs)
+    start, end = pd.Timestamp(2023, 1, 5), pd.Timestamp(2023, 1, 25)
+
+    n_splits = cv.n_splits_of(time_series=time_series, start_dt=start)
+    assert n_splits == len(list(cv.split(X, time_series=time_series, start_dt=start))) > 0
+    assert n_splits < cv.n_splits_of(time_series=time_series)
+
+    n_splits = cv.n_splits_of(time_series=time_series, end_dt=end)
+    assert n_splits == len(list(cv.split(X, time_series=time_series, end_dt=end))) > 0
+    assert n_splits < cv.n_splits_of(time_series=time_series)
 
 
 def test_core_n_splits_of_unordered_bounds(base_kwargs: CvKwargs) -> None:
@@ -640,6 +658,19 @@ def test_split_rejects_different_array_libraries(base_kwargs: CvKwargs) -> None:
 
     with pytest.raises(TypeError, match=r"All arrays must come from the same library. Got dask, numpy"):
         next(cv.split(array_np, array_da, time_series=time_series))
+
+
+def test_split_loads_dask_time_series_once(base_kwargs: CvKwargs) -> None:
+    """A dask time series is computed once, and the arrays it splits have a known length."""
+    from_array = _ARRAY_CONSTRUCTORS[1]
+    cv = TimeBasedSplit(**base_kwargs)
+
+    # `dask` leaves `compute` partially annotated.
+    with patch.object(da.Array, "compute", autospec=True, side_effect=da.Array.compute) as compute:  # pyright: ignore[reportUnknownMemberType]
+        splits = list(cv.split(from_array(np.arange(size)), X, time_series=from_array(time_series.to_numpy())))
+
+    compute.assert_called_once()
+    assert [len(train) for train, *_ in splits] == [base_kwargs["train_size"]] * len(splits)
 
 
 def test_split_datetime_index(base_kwargs: CvKwargs) -> None:

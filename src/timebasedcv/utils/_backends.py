@@ -1,40 +1,37 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeGuard, TypeVar
 
 import narwhals.stable.v1 as nw
 import numpy as np
 from narwhals.dependencies import is_pandas_index
 
-from timebasedcv._typing import MaskIndexable, NarwhalsArray, NarwhalsMask, TimeComparable
+from timebasedcv._typing import MaskIndexable, NarwhalsArray, TimeComparable
 
 if TYPE_CHECKING:
+    from typing import Any
+
     from numpy.typing import NDArray
 
-    from timebasedcv._typing import BoolMask, IntoArray, IntoTimeSeries
+    from timebasedcv._typing import IntoArray, IntoTimeSeries
 
 __all__ = (
     "check_same_library",
-    "default_indexing_method",
-    "index_array",
-    "is_between",
+    "filter_array",
+    "load_if_dask",
+    "period_bounds",
+    "period_mask",
     "to_boundary",
     "wrap_array",
     "wrap_time_series",
 )
 
-ArrayT = TypeVar("ArrayT", bound="MaskIndexable")
+SeriesT = TypeVar("SeriesT")
 
 
 def wrap_array(array: IntoArray) -> MaskIndexable:
     """Wrap `array` in narwhals if it is a supported native frame or series, otherwise pass it through.
-
-    Arguments:
-        array: The array-like to wrap.
-
-    Returns:
-        A narwhals `DataFrame`/`Series`, or `array` unchanged.
 
     Raises:
         TypeError: If `array` is neither supported by narwhals nor indexable by a boolean mask.
@@ -50,12 +47,6 @@ def wrap_array(array: IntoArray) -> MaskIndexable:
 def wrap_time_series(time_series: IntoTimeSeries) -> TimeComparable:
     """Wrap `time_series` in narwhals if it is a supported native series, otherwise pass it through.
 
-    Arguments:
-        time_series: The series-like to wrap.
-
-    Returns:
-        A narwhals `Series`, or `time_series` unchanged.
-
     Raises:
         TypeError: If `time_series` is neither supported by narwhals nor comparable elementwise.
     """
@@ -69,15 +60,18 @@ def wrap_time_series(time_series: IntoTimeSeries) -> TimeComparable:
     return wrapped
 
 
+def load_if_dask(time_series: SeriesT) -> SeriesT | NDArray[Any]:
+    """Load a dask array in memory, so that it is not recomputed for every bound and mask."""
+    return np.asarray(time_series) if hasattr(time_series, "__dask_graph__") else time_series
+
+
+def _is_valid_date(value: object) -> TypeGuard[date]:
+    """Tell dates from everything else, including `pd.NaT`: a `date` instance, but not equal to itself."""
+    return isinstance(value, date) and value == value  # noqa: PLR0124
+
+
 def to_boundary(value: object) -> date:
-    """Convert a scalar taken from a time series to a date usable as a split boundary.
-
-    [`TimeComparable`][timebasedcv._typing.TimeComparable] reports `min`/`max` as `object`, as what a backend yields
-    depends on the backend: pandas returns a `Timestamp`, polars a `date` or `datetime`, numpy a `numpy.datetime64` and
-    dask a lazy 0-dimensional array of it.
-
-    Arguments:
-        value: A scalar produced by a backend, typically from `Series.min()` or `Series.max()`.
+    """Convert the minimum or maximum of a time series to a date usable as a split boundary.
 
     Returns:
         `value` unchanged if it is a `date`, `datetime` or `pandas.Timestamp`. A `numpy.datetime64` is converted to
@@ -86,17 +80,16 @@ def to_boundary(value: object) -> date:
     Raises:
         TypeError: If `value` is not date-like, or is `NaT`.
     """
-    if isinstance(value, date):
-        # `datetime` and `pandas.Timestamp` are both `date` subclasses, so this covers all three accepted types.
+    if _is_valid_date(value):
         return value
 
-    scalar = np.asarray(value)  # Computes `value` if it is lazy.
+    scalar = np.asarray(value)
     if scalar.dtype.kind == "M":
         # `item` returns an `int` at nanosecond resolution, and a `date` at day resolution.
         scalar = scalar.astype("datetime64[us]")
 
     boundary: object = scalar.item()
-    if isinstance(boundary, date):
+    if _is_valid_date(boundary):
         return boundary
 
     msg = (
@@ -106,26 +99,28 @@ def to_boundary(value: object) -> date:
     raise TypeError(msg)
 
 
-def is_between(time_series: TimeComparable, start: date, end: date) -> BoolMask:
-    """Compute the mask of the values of `time_series` in `[start, end)`.
+def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: date | None) -> tuple[date, date]:
+    """Return the bounds of the period to split, inferring from `time_series` those that are not given."""
+    return to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max())
 
-    Arguments:
-        time_series: The wrapped time series.
-        start: The start of the period, included.
-        end: The end of the period, excluded.
 
-    Returns:
-        The boolean mask.
+def period_mask(time_series: TimeComparable, start: date, end: date) -> NDArray[np.bool_]:
+    """Compute the mask of the values of `time_series` in `[start, end)`. Missing dates are not selected.
 
     Raises:
         TypeError: If `time_series` is a `datetime64` array and `start` or `end` are timezone-aware.
     """
+    lower: date | np.datetime64 = start
+    upper: date | np.datetime64 = end
     # Compared by type as timezone-aware pandas dtypes also have kind "M", and they do support aware bounds.
     dtype: object = getattr(time_series, "dtype", None)
     if isinstance(dtype, np.dtype) and dtype.kind == "M":
         lower, upper = _to_datetime64(start), _to_datetime64(end)
-        return (time_series >= lower) & (time_series < upper)
-    return (time_series >= start) & (time_series < end)
+
+    mask = (time_series >= lower) & (time_series < upper)
+    if isinstance(mask, nw.Series):
+        return np.asarray(mask.fill_null(value=False), dtype=np.bool_)  # pyright: ignore[reportUnknownMemberType]
+    return np.asarray(mask, dtype=np.bool_)
 
 
 def _to_datetime64(value: date) -> np.datetime64:
@@ -141,8 +136,7 @@ def _to_datetime64(value: date) -> np.datetime64:
 def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
     """Check that all dataframes and series share one library, and that all arrays share one library.
 
-    The two groups are independent: `numpy` arrays can be combined with `pandas` dataframes, but `numpy` cannot be mixed
-    with `dask`, nor `pandas` with `polars`.
+    The two groups are independent: `numpy` can be combined with `pandas`, but not with `dask`.
 
     Arguments:
         *arrays: The wrapped arrays, including the time series.
@@ -154,7 +148,7 @@ def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
     array_libraries: set[str] = set()
     for array in arrays:
         if isinstance(array, NarwhalsArray):
-            dataframe_libraries.add(str(array.implementation))
+            dataframe_libraries.add(array.implementation.name.lower())  # Its `str` depends on the narwhals version.
         elif is_pandas_index(array):  # Valid as time series, but not wrapped by narwhals.
             dataframe_libraries.add("pandas")
         elif isinstance(array, np.ndarray):  # Subclasses can be defined in any module.
@@ -162,58 +156,15 @@ def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
         else:
             array_libraries.add(type(array).__module__.split(".")[0])
 
-    # Not left to the libraries: polars silently selects no rows given a pandas mask.
     for kind, libraries in (("dataframes and series", dataframe_libraries), ("arrays", array_libraries)):
         if len(libraries) > 1:
             msg = f"All {kind} must come from the same library. Got {', '.join(sorted(libraries))}."
             raise TypeError(msg)
 
 
-def index_array(array: MaskIndexable, mask: BoolMask) -> IntoArray:
-    """Slice a single wrapped array with a boolean `mask`, returning a native object.
-
-    Arguments:
-        array: The wrapped array to slice.
-        mask: The boolean mask to slice by. If both come from a dataframe library, it must be the same one, see
-            [`check_same_library`][timebasedcv.utils._backends.check_same_library].
-
-    Returns:
-        The selected subset, as a native (non-narwhals) object of the same type as the original input.
-    """
+def filter_array(array: MaskIndexable, mask: NDArray[np.bool_]) -> IntoArray:
+    """Select the rows of a wrapped array where `mask` is true, as a native object of the original type."""
     if isinstance(array, NarwhalsArray):
-        # narwhals accepts its own series or a list as mask, not a numpy or dask array.
-        return array.filter(mask if isinstance(mask, NarwhalsMask) else _to_numpy_mask(mask).tolist()).to_native()
-
-    return default_indexing_method(array, _to_numpy_mask(mask) if isinstance(mask, NarwhalsMask) else mask)
-
-
-def _to_numpy_mask(mask: BoolMask) -> NDArray[np.bool_]:
-    """Convert `mask` to numpy, with nulls (from missing dates) not selected."""
-    if isinstance(mask, NarwhalsMask):
-        return np.asarray(mask.fill_null(value=False), dtype=np.bool_)
-    return np.asarray(mask, dtype=np.bool_)
-
-
-def default_indexing_method(arr: ArrayT, mask: BoolMask) -> ArrayT:
-    """Index `arr` with a boolean `mask`, for array types narwhals does not consume natively.
-
-    Applies to `numpy.ndarray`, `dask.array.Array` and anything else satisfying
-    [`MaskIndexable`][timebasedcv._typing.MaskIndexable]. Narwhals-native frames and series are filtered by
-    [`index_array`][timebasedcv.utils._backends.index_array] instead and never reach this function.
-
-    Arguments:
-        arr: The array-like to index.
-        mask: The boolean mask to use for indexing.
-
-    Returns:
-        The subset of `arr` selected by `mask`, of the same type as `arr`.
-
-    Raises:
-        ValueError: If `arr` and `mask` have different lengths.
-    """
-    if len(arr) != len(mask):
-        msg = "Length of arr and mask must be equal."
-        raise ValueError(msg)
-    # Checked, not asserted: `MaskIndexable.__getitem__` returns `Self`, so the type checkers confirm that
-    # mask indexing preserves `ArrayT`.
-    return arr[mask]
+        # A series rather than a list, which is up to 40 times slower.
+        return array.filter(nw.new_series("mask", mask, nw.Boolean(), backend=array.implementation)).to_native()
+    return array[mask]
