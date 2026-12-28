@@ -592,7 +592,7 @@ def test_split_dataframes_with_arrays(
     cv = TimeBasedSplit(**base_kwargs)
     index = np.arange(size)
     dates = time_series.to_numpy().copy()
-    dates[3] = np.datetime64("NaT")
+    dates[3] = np.datetime64("NaT", "ns")
     start, end = datetime(2023, 1, 1), datetime(2023, 1, 31)
 
     # `tolist` so that the missing date is a null rather than a `NaT` value.

@@ -203,7 +203,7 @@ def test_to_boundary_passes_through_date_like(value: date) -> None:
     assert to_boundary(value) is value
 
 
-@pytest.mark.parametrize("value", [np.datetime64("NaT"), "2023-01-01", 1, None])
+@pytest.mark.parametrize("value", [np.datetime64("NaT", "ns"), "2023-01-01", 1, None])
 def test_to_boundary_rejects_non_date_like(value: object) -> None:
     """Tests that `to_boundary` rejects anything the split arithmetic cannot consume."""
     with pytest.raises(TypeError, match="Cannot infer a time boundary from a"):
