@@ -794,19 +794,18 @@ def test_split_two_date_bounds_timezone_aware(backend: Backend, tz: str) -> None
     naive = pd.Series(pd.date_range("2023-03-01", "2023-05-01", freq="D"))
     index = np.arange(len(naive))
     frame = nw.from_dict({"t": naive.to_numpy()}, backend=backend)
-    aware = frame.select(nw.col("t").dt.replace_time_zone(tz))["t"].to_native()
+    aware_nw = frame.select(nw.col("t").dt.replace_time_zone(tz))["t"]
+    aware = aware_nw.to_native()
     start, end = date(2023, 3, 20), date(2023, 4, 10)
+    # Read from the series, as the length of a day depends on the type it yields.
+    aware_start, aware_end = aware_nw.filter(((naive == pd.Timestamp(start)) | (naive == pd.Timestamp(end))).tolist())
 
     cv = TimeBasedSplit(frequency="weeks", train_size=1, forecast_horizon=1)
     result = list(cv.split(index, time_series=aware, start_dt=start, end_dt=end))
-    expected = list(
-        cv.split(index, time_series=aware, start_dt=pd.Timestamp(start, tz=tz), end_dt=pd.Timestamp(end, tz=tz))
-    )
+    expected = list(cv.split(index, time_series=aware, start_dt=aware_start, end_dt=aware_end))
+
     assert naive[result[0][0][0]] == pd.Timestamp(start)
-    if backend != "polars":  # Polars yields `datetime`, whose days do not always last 24 hours.
-        assert [[a.tolist() for a in arrays] for arrays in result] == [
-            [a.tolist() for a in arrays] for arrays in expected
-        ]
+    assert [[a.tolist() for a in arrays] for arrays in result] == [[a.tolist() for a in arrays] for arrays in expected]
     assert TimeBasedCVSplitter(
         frequency="weeks", train_size=1, forecast_horizon=1, time_series=aware, start_dt=start, end_dt=end
     ).get_n_splits() == len(result)
