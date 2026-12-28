@@ -57,8 +57,9 @@ typing = [
     "mypy>=1.19.1",
     "pandas-stubs>=2.3.3.260113",
     "pyarrow-stubs>=20.0.0.20251215",
-    "pyrefly>=1.0.0",
+    "pyrefly>=1.5.3",
     "pyright>=1.1.408",
+    "ty>=1.5.0",
     "types-python-dateutil>=2.9.0.20260305",
     "typing-extensions>=4.15.0",
     {include-group = "testing"},
@@ -121,6 +122,12 @@ extend-select = [
   "SLF001",
   "N806",  # Checks for the use of non-lowercase variable names in functions.
 ]
+"src/timebasedcv/_typing.py" = [
+  # The protocol members are deliberately typed `Any`. A protocol is only satisfiable if its members are true
+  # supertypes of every implementer, and the backend containers (numpy, pandas, polars, pyarrow, dask) carry operator
+  # overload sets that any narrower signature fails to match. See the protocol docstrings.
+  "ANN401",
+]
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
@@ -157,14 +164,63 @@ exclude_also = [
 ]
 
 [tool.mypy]
-# ignore_missing_imports = true
-disallow_untyped_defs = true
+python_version = "3.10"
+strict = true
+# Not implied by `strict`: flags values whose type is `Any` because it came from an untyped import.
+# Load-bearing: it is what forces the explicit suppression on `TimeBasedCVSplitter`.
 disallow_any_unimported = true
-no_implicit_optional = true
-check_untyped_defs = true
-warn_return_any = true
 show_error_codes = true
-warn_unused_ignores = true
+
+# scikit-learn ships no `py.typed` and has no published stubs. It is the only untyped dependency.
+[[tool.mypy.overrides]]
+module = ["sklearn.*"]
+ignore_missing_imports = true
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.10"
+include = ["src", "tests"]
+venvPath = "."
+venv = ".venv"
+# scikit-learn has no stubs; reporting it once per import adds noise without being actionable.
+reportMissingTypeStubs = false
+# Not implied by `strict`: flags `pyright: ignore` comments that are no longer needed. `type: ignore` is left to mypy, as
+# otherwise pyright would both honour it and report it.
+reportUnnecessaryTypeIgnoreComment = true
+enableTypeIgnoreComments = false
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+# `root` also becomes the import root, so the project root has to be added back for `tests.conftest` to resolve.
+extraPaths = ["."]
+# The suite exercises `_CoreTimeBasedSplit` and `_splits_from_period` directly. Ruff already permits this for tests
+# via the `SLF001` per-file ignore; this keeps pyright consistent with it.
+reportPrivateUsage = false
+
+[tool.pyrefly]
+preset = "strict"
+python-version = "3.10"
+project-includes = ["src", "tests"]
+# Needed so `tests.conftest` resolves when `tests` is imported as a package.
+search-path = ["."]
+
+[tool.pyrefly.errors]
+# `typing.override` only exists from 3.11; on 3.10 it requires `typing_extensions` at *runtime* (it is a real
+# decorator, not an annotation). Satisfying this rule would turn a dev-only dependency into a public runtime one for a
+# check neither mypy nor pyright performs. Revisit when the minimum supported Python is 3.12.
+missing-override-decorator = false
+# Rejects `f(**kwargs)` for any `TypedDict` that is not `closed` (PEP 728), which needs `typing_extensions` at runtime.
+# The tests unpack `CvKwargs` everywhere; neither mypy nor pyright performs this check.
+open-unpacking = false
+
+[tool.ty.environment]
+python-version = "3.10"
+
+[tool.ty.rules]
+# ty has no strict preset: this enables every rule, including those that are off by default.
+all = "error"
+# Same reason as for pyrefly above.
+missing-override-decorator = "ignore"
 
 [tool.rumdl]
 line-length = 120
