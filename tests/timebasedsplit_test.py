@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext as does_not_raise
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, TypeAlias, TypedDict, get_args
 
 import narwhals.stable.v1 as nw
@@ -556,6 +556,91 @@ def test_timebasedcv_split_arrays(
         )
 
     assert len(train_forecast) == expected_len
+
+
+@pytest.mark.parametrize("unit", ["D", "s", "us", "ns"])
+@pytest.mark.parametrize("bounds_type", [None, date, datetime, pd.Timestamp])
+def test_split_datetime64_arrays_match_pandas(
+    base_kwargs: CvKwargs,
+    array_constructor: ArrayConstructor,
+    unit: str,
+    bounds_type: type[date] | None,
+) -> None:
+    """A numpy or dask time series gives the same splits as pandas, at any resolution, with or without bounds."""
+    cv = TimeBasedSplit(**base_kwargs)
+    index = np.arange(size)
+    dates = time_series.to_numpy().astype(f"datetime64[{unit}]")
+
+    start, end = (None, None) if bounds_type is None else (bounds_type(2023, 1, 1), bounds_type(2023, 1, 31))
+    result = list(
+        cv.split(array_constructor(index), time_series=array_constructor(dates), start_dt=start, end_dt=end),
+    )
+    expected = list(cv.split(index, time_series=time_series))
+
+    assert len(result) == len(expected) > 0
+    for result_arrays, expected_arrays in zip(result, expected, strict=True):
+        for result_array, expected_array in zip(result_arrays, expected_arrays, strict=True):
+            assert np.array_equal(np.asarray(result_array), expected_array)
+
+    assert cv.n_splits_of(time_series=array_constructor(dates)) == len(expected)
+
+
+def test_split_dataframes_with_arrays(
+    array_constructor: ArrayConstructor, base_kwargs: CvKwargs, backend: Backend
+) -> None:
+    """Numpy and dask arrays can be combined with one dataframe library, also when a date is missing."""
+    cv = TimeBasedSplit(**base_kwargs)
+    index = np.arange(size)
+    dates = time_series.to_numpy().copy()
+    dates[3] = np.datetime64("NaT")
+    start, end = datetime(2023, 1, 1), datetime(2023, 1, 31)
+
+    # `tolist` so that the missing date is a null rather than a `NaT` value.
+    frame = nw.from_dict({"i": index, "t": dates.astype("datetime64[us]").tolist()}, backend=backend)
+    arrays = [array_constructor(index), frame.select("i").to_native(), frame["i"].to_native()]
+    expected = list(cv.split(index, time_series=dates, start_dt=start, end_dt=end))
+    assert len(expected) > 0
+
+    for ts in (array_constructor(dates), frame["t"].to_native()):
+        for result, (train, forecast) in zip(
+            cv.split(*arrays, time_series=ts, start_dt=start, end_dt=end), expected, strict=True
+        ):
+            for position, array in enumerate(arrays):
+                result_train, result_forecast = result[2 * position : 2 * position + 2]
+                assert type(result_train) is type(array)
+                assert np.array_equal(np.asarray(result_train).ravel(), train)
+                assert np.array_equal(np.asarray(result_forecast).ravel(), forecast)
+
+
+def test_split_rejects_different_dataframe_libraries(base_kwargs: CvKwargs) -> None:
+    """Mixing dataframe libraries is rejected, both between arrays and with the time series."""
+    cv = TimeBasedSplit(**base_kwargs)
+    frame_pl = pl.DataFrame({"a": np.arange(size)})
+
+    with pytest.raises(TypeError, match=r"must come from the same library. Got .*pandas.*, .*polars"):
+        next(cv.split(frame_pl, time_series=time_series))
+
+    with pytest.raises(TypeError, match=r"must come from the same library. Got .*pandas.*, .*polars"):
+        next(cv.split(X, frame_pl, time_series=time_series.to_numpy()))
+
+
+def test_split_timezone_aware(base_kwargs: CvKwargs, backend: Backend) -> None:
+    """Timezone-aware series give the same splits as naive ones, with inferred or explicit bounds."""
+    cv = TimeBasedSplit(**base_kwargs)
+    index = np.arange(size)
+    frame = nw.from_dict({"t": time_series.to_numpy()}, backend=backend)
+    aware = frame.select(nw.col("t").dt.replace_time_zone("UTC"))["t"].to_native()
+    expected = list(cv.split(index, time_series=time_series))
+
+    for start, end in (
+        (None, None),
+        (datetime(2023, 1, 1, tzinfo=timezone.utc), datetime(2023, 1, 31, tzinfo=timezone.utc)),
+    ):
+        result = list(cv.split(index, time_series=aware, start_dt=start, end_dt=end))
+        assert len(result) == len(expected) > 0
+        for result_arrays, expected_arrays in zip(result, expected, strict=True):
+            for result_array, expected_array in zip(result_arrays, expected_arrays, strict=True):
+                assert np.array_equal(result_array, expected_array)
 
 
 # Tests for non-pandas backends: Polars and PyArrow

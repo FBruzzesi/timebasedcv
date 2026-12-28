@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from contextlib import nullcontext as does_not_raise
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import narwhals.stable.v1 as nw
@@ -15,6 +15,7 @@ import pytest
 from timebasedcv.utils._backends import (
     default_indexing_method,
     index_array,
+    is_between,
     to_boundary,
     wrap_array,
     wrap_time_series,
@@ -26,7 +27,14 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from tests.conftest import Backend
-    from timebasedcv._typing import BoolMask, IntoArray, IntoTimeSeries, MaskIndexable, NarwhalsArray, TimeComparable
+    from timebasedcv._typing import (
+        BoolMask,
+        IntoArray,
+        IntoTimeSeries,
+        MaskIndexable,
+        NarwhalsArray,
+        TimeComparable,
+    )
 
 SIZE = 10
 arr = np.arange(SIZE)
@@ -195,15 +203,33 @@ def test_to_boundary_passes_through_date_like(value: date) -> None:
     assert to_boundary(value) is value
 
 
-@pytest.mark.parametrize("value", [np.datetime64("2023-01-01"), "2023-01-01", 1, None])
+@pytest.mark.parametrize("value", [np.datetime64("NaT"), "2023-01-01", 1, None])
 def test_to_boundary_rejects_non_date_like(value: object) -> None:
-    """Tests that `to_boundary` rejects anything the split arithmetic cannot consume.
-
-    A `numpy`/`dask` time series yields `numpy.datetime64` from `.min()`, which cannot be compared against the array
-    itself at every resolution, so those backends require explicit `start_dt`/`end_dt`.
-    """
+    """Tests that `to_boundary` rejects anything the split arithmetic cannot consume."""
     with pytest.raises(TypeError, match="Cannot infer a time boundary from a"):
         to_boundary(value)
+
+
+@pytest.mark.parametrize("unit", ["D", "s", "us", "ns"])
+def test_to_boundary_converts_datetime64(unit: str) -> None:
+    """Tests that a `numpy.datetime64` becomes a `datetime` at any resolution."""
+    assert to_boundary(np.datetime64("2023-01-01").astype(f"datetime64[{unit}]")) == datetime(2023, 1, 1)
+
+
+def test_is_between_keeps_nanoseconds() -> None:
+    """Tests that `pd.Timestamp` bounds are not truncated to microseconds."""
+    start = pd.Timestamp("2023-01-01 00:00:00.000000001")
+    values = np.array([start.value - 1, start.value, start.value + 1]).astype("datetime64[ns]")
+
+    assert np.array_equal(np.asarray(is_between(values, start, pd.Timestamp(2023, 1, 2))), [False, True, True])
+
+
+def test_is_between_rejects_timezone_aware_bounds() -> None:
+    """Tests that timezone-aware bounds are not silently converted to UTC."""
+    start = datetime(2023, 1, 1, tzinfo=timezone.utc)
+
+    with pytest.raises(TypeError, match="timezone-aware"):
+        is_between(timestamps, start, start + timedelta(days=1))
 
 
 def test_wrappers_reject_unsupported_objects() -> None:
