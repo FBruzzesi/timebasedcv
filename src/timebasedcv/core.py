@@ -265,7 +265,13 @@ class _CoreTimeBasedSplit:
             train_end = forecast_start + gap_delta
             train_start = train_end + train_delta if is_rolling_window else time_start
 
-        while (forecast_start <= time_end) and (train_start >= time_start) and (train_start <= train_end + train_delta):
+        # A rolling window keeps its size by construction. Checking it would stop too early when months are clipped to
+        # their last day, as that makes the train period a few days shorter than `train_delta`.
+        while (
+            (forecast_start <= time_end)
+            and (train_start >= time_start)
+            and (is_rolling_window or train_start <= train_end + train_delta)
+        ):
             yield SplitState(train_start, train_end, forecast_start, forecast_end)
 
             # Update state values
