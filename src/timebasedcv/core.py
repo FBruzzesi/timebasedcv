@@ -7,7 +7,14 @@ from dateutil.relativedelta import relativedelta
 
 from timebasedcv._typing import FrequencyUnit, ModeType, WindowType
 from timebasedcv.splitstate import SplitState
-from timebasedcv.utils._backends import index_array, to_boundary, wrap_array, wrap_time_series
+from timebasedcv.utils._backends import (
+    check_same_library,
+    index_array,
+    is_between,
+    to_boundary,
+    wrap_array,
+    wrap_time_series,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Generator
@@ -610,7 +617,8 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         By returning the split state, the user has the freedom and flexibility to apply any logic.
 
         Arguments:
-            *arrays: The arrays to split. Must have the same length as `time_series`.
+            *arrays: The arrays to split. Must have the same length as `time_series`. Dataframes and series, including
+                `time_series`, must all come from the same library. They can be combined with `numpy` and `dask` arrays.
             time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not
                 required to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted,
                 as is a `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`,
@@ -635,6 +643,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
                 - If no arrays are provided as input.
                 - If the arrays provided have different lengths.
                 - If the length of the time series does not match the length of the arrays.
+            TypeError: If dataframes and series come from different libraries.
         """
         n_arrays = len(arrays)
         if n_arrays == 0:
@@ -643,6 +652,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
         arrays_ = tuple(wrap_array(array) for array in arrays)
         time_series_ = wrap_time_series(time_series)
+        check_same_library(*arrays_, time_series_)
 
         ts_shape = time_series_.shape
         if len(ts_shape) != 1:
@@ -659,8 +669,6 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             msg = f"Time series and arrays must have the same length. Got {arr_len} and {ts_shape[0]}"
             raise ValueError(msg)
 
-        # Normalised rather than left as `Any`: a numpy or dask time series yields `np.datetime64`, which supports
-        # neither `relativedelta` arithmetic nor `SplitState`'s validation.
         time_start = to_boundary(start_dt or time_series_.min())
         time_end = to_boundary(end_dt or time_series_.max())
 
@@ -669,8 +677,8 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             raise ValueError(msg)
 
         for split in self._splits_from_period(time_start, time_end):
-            train_mask = (time_series_ >= split.train_start) & (time_series_ < split.train_end)
-            forecast_mask = (time_series_ >= split.forecast_start) & (time_series_ < split.forecast_end)
+            train_mask = is_between(time_series_, split.train_start, split.train_end)
+            forecast_mask = is_between(time_series_, split.forecast_start, split.forecast_end)
 
             train_forecast_arrays = tuple(
                 chain.from_iterable(

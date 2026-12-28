@@ -1,18 +1,23 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, TypeVar
 
 import narwhals.stable.v1 as nw
+import numpy as np
 
-from timebasedcv._typing import MaskIndexable, NarwhalsArray, TimeComparable
+from timebasedcv._typing import MaskIndexable, NarwhalsArray, NarwhalsMask, TimeComparable
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from timebasedcv._typing import BoolMask, IntoArray, IntoTimeSeries
 
 __all__ = (
+    "check_same_library",
     "default_indexing_method",
     "index_array",
+    "is_between",
     "to_boundary",
     "wrap_array",
     "wrap_time_series",
@@ -64,33 +69,88 @@ def wrap_time_series(time_series: IntoTimeSeries) -> TimeComparable:
 
 
 def to_boundary(value: object) -> date:
-    """Narrow a scalar taken from a time series to a date usable as a split boundary.
+    """Convert a scalar taken from a time series to a date usable as a split boundary.
 
-    [`TimeComparable`][timebasedcv._typing.TimeComparable] reports `min`/`max` as `object` rather than `Any`, because
-    what a backend yields for its own minimum is genuinely not knowable statically: pandas returns a `Timestamp`, numpy
-    and dask return a `numpy.datetime64`. This function is the single place that turns such a value into something the
-    split arithmetic can use, which is what lets the boundary be typed rather than `Any` everywhere downstream.
+    [`TimeComparable`][timebasedcv._typing.TimeComparable] reports `min`/`max` as `object`, as what a backend yields
+    depends on the backend: pandas returns a `Timestamp`, polars a `date` or `datetime`, numpy a `numpy.datetime64` and
+    dask a lazy 0-dimensional array of it.
 
     Arguments:
         value: A scalar produced by a backend, typically from `Series.min()` or `Series.max()`.
 
     Returns:
-        `value`, narrowed to `date`.
+        `value` unchanged if it is a `date`, `datetime` or `pandas.Timestamp`. A `numpy.datetime64` is converted to
+            `datetime`, truncated to microseconds.
 
     Raises:
-        TypeError: If `value` is not date-like. In particular a `numpy` or `dask` time series yields
-            `numpy.datetime64`, which supports neither `relativedelta` arithmetic nor `SplitState`'s validation; pass
-            `start_dt` and `end_dt` explicitly for those backends.
+        TypeError: If `value` is not date-like, or is `NaT`.
     """
     if isinstance(value, date):
         # `datetime` and `pandas.Timestamp` are both `date` subclasses, so this covers all three accepted types.
         return value
 
+    scalar = np.asarray(value)  # Computes `value` if it is lazy.
+    if scalar.dtype.kind == "M":
+        # `item` returns an `int` at nanosecond resolution, and a `date` at day resolution.
+        scalar = scalar.astype("datetime64[us]")
+
+    boundary: object = scalar.item()
+    if isinstance(boundary, date):
+        return boundary
+
     msg = (
-        f"Cannot infer a time boundary from a `{type(value).__name__}` value. Expected `date`, `datetime` or "
-        "`pandas.Timestamp`. For a numpy or dask time series, pass `start_dt` and `end_dt` explicitly."
+        f"Cannot infer a time boundary from a `{type(value).__name__}` value. Expected `date`, `datetime`, "
+        "`pandas.Timestamp` or `numpy.datetime64`, and not `NaT`. Pass `start_dt` and `end_dt` explicitly instead."
     )
     raise TypeError(msg)
+
+
+def is_between(time_series: TimeComparable, start: date, end: date) -> BoolMask:
+    """Compute the mask of the values of `time_series` in `[start, end)`.
+
+    Arguments:
+        time_series: The wrapped time series.
+        start: The start of the period, included.
+        end: The end of the period, excluded.
+
+    Returns:
+        The boolean mask.
+
+    Raises:
+        TypeError: If `time_series` is a `datetime64` array and `start` or `end` are timezone-aware.
+    """
+    # Compared by type as timezone-aware pandas dtypes also have kind "M", and they do support aware bounds.
+    dtype: object = getattr(time_series, "dtype", None)
+    if isinstance(dtype, np.dtype) and dtype.kind == "M":
+        lower, upper = _to_datetime64(start), _to_datetime64(end)
+        return (time_series >= lower) & (time_series < upper)
+    return (time_series >= start) & (time_series < end)
+
+
+def _to_datetime64(value: date) -> np.datetime64:
+    """Convert `value` to the only scalar that `datetime64` arrays of every resolution can be compared against."""
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        msg = "Cannot compare a `datetime64` time series, which has no timezone, with timezone-aware bounds."
+        raise TypeError(msg)
+
+    # Through a string as `np.datetime64(value)` drops the nanoseconds of a `pd.Timestamp`.
+    return np.datetime64(value.isoformat())
+
+
+def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
+    """Check that all the dataframes and series come from the same library. Numpy and dask arrays are not restricted.
+
+    Arguments:
+        *arrays: The wrapped arrays, including the time series.
+
+    Raises:
+        TypeError: If more than one dataframe library is found.
+    """
+    libraries = {str(array.implementation) for array in arrays if isinstance(array, NarwhalsArray)}
+    if len(libraries) > 1:
+        # Not left to the libraries: polars silently selects no rows given a pandas mask.
+        msg = f"All dataframes and series must come from the same library. Got {', '.join(sorted(libraries))}."
+        raise TypeError(msg)
 
 
 def index_array(array: MaskIndexable, mask: BoolMask) -> IntoArray:
@@ -98,14 +158,24 @@ def index_array(array: MaskIndexable, mask: BoolMask) -> IntoArray:
 
     Arguments:
         array: The wrapped array to slice.
-        mask: The boolean mask to slice by.
+        mask: The boolean mask to slice by. If both come from a dataframe library, it must be the same one, see
+            [`check_same_library`][timebasedcv.utils._backends.check_same_library].
 
     Returns:
         The selected subset, as a native (non-narwhals) object of the same type as the original input.
     """
     if isinstance(array, NarwhalsArray):
-        return array.filter(mask).to_native()
-    return default_indexing_method(array, mask)
+        # narwhals accepts its own series or a list as mask, not a numpy or dask array.
+        return array.filter(mask if isinstance(mask, NarwhalsMask) else _to_numpy_mask(mask).tolist()).to_native()
+
+    return default_indexing_method(array, _to_numpy_mask(mask) if isinstance(mask, NarwhalsMask) else mask)
+
+
+def _to_numpy_mask(mask: BoolMask) -> NDArray[np.bool_]:
+    """Convert `mask` to numpy, with nulls (from missing dates) not selected."""
+    if isinstance(mask, NarwhalsMask):
+        return np.asarray(mask.fill_null(value=False), dtype=np.bool_)
+    return np.asarray(mask, dtype=np.bool_)
 
 
 def default_indexing_method(arr: ArrayT, mask: BoolMask) -> ArrayT:

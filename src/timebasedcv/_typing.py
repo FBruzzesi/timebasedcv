@@ -16,6 +16,7 @@ __all__ = (
     "MaskIndexable",
     "ModeType",
     "NarwhalsArray",
+    "NarwhalsMask",
     "TimeComparable",
     "WindowType",
 )
@@ -149,6 +150,16 @@ class NarwhalsArray(Protocol):
     [`IntoArray`][timebasedcv._typing.IntoArray]. `to_native` is what tells it apart from native objects at runtime.
     """
 
+    @property
+    def implementation(self) -> object: ...
+
     def filter(self, predicate: Any, /) -> Self: ...
 
     def to_native(self) -> IntoArray: ...
+
+
+@runtime_checkable
+class NarwhalsMask(Protocol):
+    """A boolean mask computed from a narwhals series, which can contain nulls."""
+
+    def fill_null(self, value: bool) -> BoolMask: ...  # noqa: FBT001
