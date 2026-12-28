@@ -6,35 +6,46 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from timebasedcv._typing import HasShape
 from timebasedcv.core import TimeBasedSplit
+from timebasedcv.utils._backends import to_boundary, wrap_time_series
 
-if (sklearn_version := version("scikit-learn")) and tuple(
-    int(re.sub(r"\D", "", v)) for v in sklearn_version.split(".")
-) < (0, 19, 0):  # pragma: no cover
-    msg = (
+sklearn_version: str = version("scikit-learn")
+
+if tuple(int(re.sub(r"\D", "", v)) for v in sklearn_version.split(".")) < (0, 19, 0):  # pragma: no cover
+    msg: str = (
         f"scikit-learn>=0.19.0 is required for this module. Found version {sklearn_version}.\nInstall it with "
         "`python -m pip install scikit-learn>=0.19.0` or `python -m pip install timebasedcv[scikit-learn]`"
     )
     raise ImportError(msg)
 else:  # pragma: no cover
-    from sklearn.model_selection._split import _BaseKFold  # type: ignore[import-untyped]
+    # The public `BaseCrossValidator` would not save the suppression: its abstract `get_n_splits` is inferred to return
+    # `None`, so pyright rejects the override instead.
+    from sklearn.model_selection._split import _BaseKFold  # pyright: ignore[reportPrivateUsage]
 
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Generator
-    from datetime import date, datetime
+    from datetime import date
 
-    import pandas as pd
     from numpy.typing import NDArray
     from typing_extensions import Self
 
-    from timebasedcv._typing import FrequencyUnit, ModeType, NullableDatetime, SeriesLike, WindowType
+    from timebasedcv._typing import (
+        DateTimeLike,
+        FrequencyUnit,
+        IntoTimeSeries,
+        ModeType,
+        TimeComparable,
+        WindowType,
+    )
 
 
 __all__ = ("TimeBasedCVSplitter",)
 
 
-class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
+# scikit-learn ships no type information, so the base class is `Any`.
+class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
     """The `TimeBasedCVSplitter` is a scikit-learn compatible CV Splitter that generates splits based on time values.
 
     The number of sample in each split is independent of the number of splits but based purely on the timestamp of the
@@ -50,17 +61,15 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
 
     Arguments:
         frequency: The frequency (or time unit) of the time series. Must be one of "days", "seconds", "microseconds",
-            "milliseconds", "minutes", "hours", "weeks", "months" or "years". These are the valid values for the
-            `unit` argument of `relativedelta` from python `dateutil` library.
+            "milliseconds", "minutes", "hours", "weeks", "months" or "years". Each maps to an offset built with
+            `relativedelta` from the python `dateutil` library. Note that `relativedelta` has no `milliseconds`
+            argument, so that unit is expressed as the equivalent number of microseconds.
         train_size: Defines the minimum number of time units required to be in the train set.
         forecast_horizon: Specifies the number of time units to forecast.
-        time_series: The time series used to create boolean mask for splits. It is not required to be sorted, but it
-            must support:
-
-            - comparison operators (with other date-like objects).
-            - bitwise operators (with other boolean arrays).
-            - `.min()` and `.max()` methods.
-            - `.shape` attribute.
+        time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not required
+            to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted, as is a
+            `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`, elementwise
+            comparison against a date-like scalar, and `&` between the resulting masks.
         gap: Sets the number of time units to skip between the end of the train set and the start of the forecast set.
         stride: How many time unit to move forward after each split. If `None` (or set to 0), the stride is equal to the
             `forecast_horizon` quantity.
@@ -132,15 +141,15 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
         frequency: FrequencyUnit,
         train_size: int,
         forecast_horizon: int,
-        time_series: SeriesLike[date] | SeriesLike[datetime] | SeriesLike[pd.Timestamp],
+        time_series: IntoTimeSeries,
         gap: int = 0,
         stride: int | None = None,
         window: WindowType = "rolling",
         mode: ModeType = "forward",
-        start_dt: NullableDatetime = None,
-        end_dt: NullableDatetime = None,
+        start_dt: DateTimeLike | None = None,
+        end_dt: DateTimeLike | None = None,
     ) -> None:
-        self.splitter = TimeBasedSplit(
+        self.splitter: TimeBasedSplit = TimeBasedSplit(
             frequency=frequency,
             train_size=train_size,
             forecast_horizon=forecast_horizon,
@@ -151,18 +160,26 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
         )
 
         self.time_series_ = time_series
-        self.start_dt_ = start_dt
-        self.end_dt_ = end_dt
+        # `date` is the upper bound of `DateTimeLike` (`pd.Timestamp` <: `datetime` <: `date`),
+        # so it describes the stored value without making the class generic.
+        self.start_dt_: date | None = start_dt
+        self.end_dt_: date | None = end_dt
 
-        self.n_splits = self._compute_n_splits()
-        self.size_ = time_series.shape[0]
+        # Wrapped only for the length and boundary lookups below; `time_series_` keeps the caller's native object.
+        time_series_ = wrap_time_series(time_series)
+        self.size_: int = time_series_.shape[0]
+        self.n_splits: int = self._compute_n_splits(time_series_)
 
+    # `object`, not `Any`: scikit-learn calls this with whatever the user handed to `fit`, so anything at all may
+    # arrive and the signature has to say so. It cannot be narrowed either, and not only for honesty: the base class is
+    # unannotated, and pyrefly infers `DataFrame | list[str] | ndarray | spmatrix` for `X` from its body, which makes
+    # any narrower override a genuine Liskov violation. `object` keeps the checkers quiet *and* is the truth.
     def split(
         self: Self,
-        X: NDArray | None = None,
-        y: NDArray | None = None,
-        groups: NDArray | None = None,
-    ) -> Generator[tuple[NDArray[np.int_], NDArray[np.int_]], None, None]:
+        X: object = None,
+        y: object = None,
+        groups: object = None,
+    ) -> Generator[tuple[NDArray[np.intp], NDArray[np.intp]], None, None]:
         """Generates integer indices corresponding to train and test sets.
 
         Arguments:
@@ -177,11 +194,11 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
             ValueError: If the input arrays have incompatible lengths with reference `time_series`.
 
         """
-        self._validate_split_args(self.size_, X, y, groups)
+        self._validate_split_args(self.size_, X=X, y=y, groups=groups)
 
-        _indexes = np.arange(self.size_)
+        _indexes: NDArray[np.intp] = np.arange(self.size_, dtype=np.intp)
 
-        yield from self.splitter.split(  # type: ignore[call-overload]
+        yield from self.splitter.split(
             _indexes,
             time_series=self.time_series_,
             start_dt=self.start_dt_,
@@ -191,9 +208,9 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
 
     def get_n_splits(
         self: Self,
-        X: NDArray | None = None,
-        y: NDArray | None = None,
-        groups: NDArray | None = None,
+        X: object = None,
+        y: object = None,
+        groups: object = None,
     ) -> int:
         """Returns the number of splits that can be generated from the instance.
 
@@ -205,32 +222,28 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[no-any-unimported]
         Returns:
             The number of splits that can be generated from `time_series`.
         """
-        self._validate_split_args(self.size_, X, y, groups)
+        self._validate_split_args(self.size_, X=X, y=y, groups=groups)
         return self.n_splits
 
-    def _compute_n_splits(self: Self) -> int:
+    def _compute_n_splits(self: Self, time_series: TimeComparable) -> int:
         """Computes number of splits just once in the init."""
-        time_start = self.start_dt_ or self.time_series_.min()
-        time_end = self.end_dt_ or self.time_series_.max()
+        time_start = to_boundary(self.start_dt_ or time_series.min())
+        time_end = to_boundary(self.end_dt_ or time_series.max())
 
-        return len(tuple(self.splitter._splits_from_period(time_start, time_end)))  # noqa: SLF001
+        return self.splitter.n_splits_of(start_dt=time_start, end_dt=time_end)
 
     @staticmethod
     def _validate_split_args(
         size: int,
-        X: NDArray | None = None,
-        y: NDArray | None = None,
-        groups: NDArray | None = None,
+        **arrays: object,
     ) -> None:
-        """Validates the arguments passed to the `split` and `get_n_splits` methods."""
-        if X is not None and X.shape[0] != size:
-            msg = f"Invalid shape: {X.shape[0]=} doesn't match time_series.shape[0]={size}"
-            raise ValueError(msg)
+        """Validates the arguments passed to the `split` and `get_n_splits` methods.
 
-        if y is not None and y.shape[0] != size:
-            msg = f"Invalid shape: {y.shape[0]=} doesn't match time_series.shape[0]={size}"
-            raise ValueError(msg)
-
-        if groups is not None and groups.shape[0] != size:
-            msg = f"Invalid shape: {groups.shape[0]=} doesn't match time_series.shape[0]={size}"
-            raise ValueError(msg)
+        The arguments arrive as `object` (see `split`), so the length check is guarded by an `isinstance` against the
+        runtime-checkable `HasShape` protocol. That both narrows for the type checkers and states the runtime
+        rule: `None`, or anything else carrying no `shape`, has no length to compare.
+        """
+        for name, array in arrays.items():
+            if isinstance(array, HasShape) and array.shape[0] != size:
+                msg = f"Invalid shape: {name}.shape[0]={array.shape[0]} doesn't match time_series.shape[0]={size}"
+                raise ValueError(msg)

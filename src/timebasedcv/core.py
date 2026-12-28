@@ -1,34 +1,53 @@
 from __future__ import annotations
 
 from itertools import chain
-from typing import TYPE_CHECKING, Literal, TypeVar, get_args, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_args, overload
 
-import narwhals.stable.v1 as nw
 from dateutil.relativedelta import relativedelta
 
-from timebasedcv._typing import (
-    DateTimeLike,
-    FrequencyUnit,
-    ModeType,
-    NullableDatetime,
-    SeriesLike,
-    TensorLike,
-    WindowType,
-)
+from timebasedcv._typing import FrequencyUnit, ModeType, WindowType
 from timebasedcv.splitstate import SplitState
-from timebasedcv.utils._backends import BACKEND_TO_INDEXING_METHOD, default_indexing_method
+from timebasedcv.utils._backends import index_array, to_boundary, wrap_array, wrap_time_series
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
+    from datetime import date
+    from typing import Final
 
-    import numpy as np
     from typing_extensions import Self
+
+    from timebasedcv._typing import DateTimeLike, IntoArray, IntoTimeSeries
 
 _frequency_values = get_args(FrequencyUnit)
 _window_values = get_args(WindowType)
 _mode_values = get_args(ModeType)
 
-TensorLikeT = TypeVar("TensorLikeT", bound=TensorLike)
+_MILLISECONDS_PER_MICROSECOND = 1_000
+
+_DELTA_FACTORIES: Final[dict[FrequencyUnit, Callable[[int], relativedelta]]] = {
+    "days": lambda value: relativedelta(days=value),
+    "seconds": lambda value: relativedelta(seconds=value),
+    "microseconds": lambda value: relativedelta(microseconds=value),
+    # `relativedelta` has no `milliseconds` parameter, so it has to be expressed in microseconds.
+    "milliseconds": lambda value: relativedelta(microseconds=value * _MILLISECONDS_PER_MICROSECOND),
+    "minutes": lambda value: relativedelta(minutes=value),
+    "hours": lambda value: relativedelta(hours=value),
+    "weeks": lambda value: relativedelta(weeks=value),
+    "months": lambda value: relativedelta(months=value),
+    "years": lambda value: relativedelta(years=value),
+}
+"""Maps each `FrequencyUnit` to a factory building the corresponding `relativedelta`.
+
+A dispatch table rather than `relativedelta(**{frequency: value})`: no type checker can map a `Literal`-keyed dict onto
+`relativedelta`'s explicit keyword parameters, so that form silently bound against the positional `dt1`/`dt2`
+parameters and needed a suppression at every call site.
+"""
+
+# Each array is a separate TypeVar so that heterogeneous inputs (e.g. a DataFrame and a Series) are each preserved.
+# A single TypeVar over `*arrays` would force every argument to the same type, which the API never required.
+_A1 = TypeVar("_A1", bound="IntoArray")
+_A2 = TypeVar("_A2", bound="IntoArray")
+_A3 = TypeVar("_A3", bound="IntoArray")
 
 
 class _CoreTimeBasedSplit:
@@ -42,8 +61,9 @@ class _CoreTimeBasedSplit:
 
     Arguments:
         frequency: The frequency (or time unit) of the time series. Must be one of "days", "seconds", "microseconds",
-            "milliseconds", "minutes", "hours", "weeks", "months" or "years". These are the valid values for the
-            `unit` argument of `relativedelta` from python `dateutil` library.
+            "milliseconds", "minutes", "hours", "weeks", "months" or "years". Each maps to an offset built with
+            `relativedelta` from the python `dateutil` library. Note that `relativedelta` has no `milliseconds`
+            argument, so that unit is expressed as the equivalent number of microseconds.
         train_size: Defines the minimum number of time units required to be in the train set.
         forecast_horizon: Specifies the number of time units to forecast.
         gap: Sets the number of time units to skip between the end of the train set and the start of the forecast set.
@@ -84,6 +104,16 @@ class _CoreTimeBasedSplit:
         ```
     """
 
+    # Declared explicitly: inferring these from the assignments in `__init__` makes pyright widen the `Literal` unions
+    # to `str`, which then fails to index `_DELTA_FACTORIES`.
+    frequency_: FrequencyUnit
+    train_size_: int
+    forecast_horizon_: int
+    gap_: int
+    stride_: int
+    window_: WindowType
+    mode_: ModeType
+
     def __init__(  # noqa: PLR0913
         self: Self,
         *,
@@ -123,10 +153,13 @@ class _CoreTimeBasedSplit:
             raise ValueError(msg)
 
         # Validate positive integer arguments
+        # Read directly rather than via `getattr`, which would erase these to `Any`. Keep in step with `_slot_names`.
         _slot_names = ("train_size_", "forecast_horizon_", "gap_", "stride_")
-        _values = tuple(getattr(self, _attr) for _attr in _slot_names)
+        _values = (self.train_size_, self.forecast_horizon_, self.gap_, self.stride_)
         _lower_bounds = (1, 1, 0, 1)
 
+        # The annotations promise `int`, but nothing stops an untyped caller passing something else, which is exactly
+        # what this check is for.
         _types = tuple(type(v) for v in _values)
 
         if not all(t is int for t in _types):
@@ -166,28 +199,28 @@ class _CoreTimeBasedSplit:
     @property
     def train_delta(self: Self) -> relativedelta:
         """Returns the `relativedelta` object corresponding to the `train_size`."""
-        return relativedelta(**{str(self.frequency_): self.train_size_})  # type: ignore[arg-type]
+        return _DELTA_FACTORIES[self.frequency_](self.train_size_)
 
     @property
     def forecast_delta(self: Self) -> relativedelta:
         """Returns the `relativedelta` object corresponding to the `forecast_horizon`."""
-        return relativedelta(**{str(self.frequency_): self.forecast_horizon_})  # type: ignore[arg-type]
+        return _DELTA_FACTORIES[self.frequency_](self.forecast_horizon_)
 
     @property
     def gap_delta(self: Self) -> relativedelta:
         """Returns the `relativedelta` object corresponding to the `gap` and `frequency`."""
-        return relativedelta(**{str(self.frequency_): self.gap_})  # type: ignore[arg-type]
+        return _DELTA_FACTORIES[self.frequency_](self.gap_)
 
     @property
     def stride_delta(self: Self) -> relativedelta:
         """Returns the `relativedelta` object corresponding to `stride`."""
-        return relativedelta(**{str(self.frequency_): self.stride_})  # type: ignore[arg-type]
+        return _DELTA_FACTORIES[self.frequency_](self.stride_)
 
     def _splits_from_period(
         self: Self,
         time_start: DateTimeLike,
         time_end: DateTimeLike,
-    ) -> Generator[SplitState, None, None]:
+    ) -> Generator[SplitState[DateTimeLike], None, None]:
         """Generate splits from `time_start` to `time_end` based on the parameters passed to the class instance.
 
         This is the core iteration that generates splits. It is used by the `split` method to generate splits from the
@@ -240,14 +273,15 @@ class _CoreTimeBasedSplit:
     def n_splits_of(
         self: Self,
         *,
-        time_series: SeriesLike[DateTimeLike] | None = None,
-        start_dt: NullableDatetime = None,
-        end_dt: NullableDatetime = None,
+        time_series: IntoTimeSeries | None = None,
+        start_dt: DateTimeLike | None = None,
+        end_dt: DateTimeLike | None = None,
     ) -> int:
         """Returns the number of splits that can be generated from `time_series`.
 
         Arguments:
-            time_series: A time series data. If provided it should support `.min()` and `.max().
+            time_series: The series to infer the period from. Any eager series narwhals supports, or a `numpy`/`dask`
+                array of datetimes.
             start_dt: The start date and time of the time series. If not provided, it will be inferred from
                 `time_series`.
             end_dt: The end date and time of the time series. If not provided, it will be inferred from
@@ -261,13 +295,22 @@ class _CoreTimeBasedSplit:
                 - If both `start_dt` and `end_dt` are provided and `start_dt` is greater than or equal to `end_dt`.
                 - If neither `time_series` nor (`start_dt`, `end_dt`) pair is provided.
         """
+        # Declared as `date`, the upper bound of `DateTimeLike`, so that the explicit-bounds and
+        # inferred-bounds branches below agree on a type.
+        time_start: date
+        time_end: date
+
         if (start_dt is not None) and (end_dt is not None):
             if start_dt >= end_dt:
                 msg = "`start_dt` must be before `end_dt`."
                 raise ValueError(msg)
             time_start, time_end = start_dt, end_dt
         elif time_series is not None:
-            time_start, time_end = time_series.min(), time_series.max()
+            # Wrapped in narwhals rather than calling `.min()`/`.max()` on the native object: `pyarrow.ChunkedArray`
+            # has no such methods, so the native path only ever worked for numpy/pandas/polars.
+            time_series_ = wrap_time_series(time_series)
+            time_start = to_boundary(time_series_.min())
+            time_end = to_boundary(time_series_.max())
         else:
             msg = "Either `time_series` or (`start_dt`, `end_dt`) pair must be provided."
             raise ValueError(msg)
@@ -329,8 +372,9 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
     Arguments:
         frequency: The frequency (or time unit) of the time series. Must be one of "days", "seconds", "microseconds",
-            "milliseconds", "minutes", "hours", "weeks", "months" or "years". These are the valid values for the
-            `unit` argument of `relativedelta` from python `dateutil` library.
+            "milliseconds", "minutes", "hours", "weeks", "months" or "years". Each maps to an offset built with
+            `relativedelta` from the python `dateutil` library. Note that `relativedelta` has no `milliseconds`
+            argument, so that unit is expressed as the equivalent number of microseconds.
         train_size: Defines the minimum number of time units required to be in the train set.
         forecast_horizon: Specifies the number of time units to forecast.
         gap: Sets the number of time units to skip between the end of the train set and the start of the forecast set.
@@ -422,48 +466,131 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         ```
     """
 
+    # One train/forecast pair is yielded per input array, in order. Arities 1 to 3 are spelled out so that each
+    # array's type is preserved individually; past that the flat tuple degrades to `Any`, which is the most a
+    # variadic signature can express.
     @overload
     def split(
         self: Self,
-        *arrays: TensorLikeT,
-        time_series: SeriesLike[DateTimeLike],
-        start_dt: NullableDatetime = None,
-        end_dt: NullableDatetime = None,
-        return_splitstate: Literal[False],
-    ) -> Generator[tuple[TensorLikeT, ...], None, None]: ...  # pragma: no cover
+        array: _A1,
+        /,
+        *,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[False] = ...,
+    ) -> Generator[tuple[_A1, _A1], None, None]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        *arrays: TensorLikeT,
-        time_series: SeriesLike[DateTimeLike],
-        start_dt: NullableDatetime = None,
-        end_dt: NullableDatetime = None,
+        array: _A1,
+        /,
+        *,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[True],
-    ) -> Generator[tuple[tuple[TensorLikeT, ...], SplitState], None, None]: ...  # pragma: no cover
+    ) -> Generator[tuple[tuple[_A1, _A1], SplitState[date]], None, None]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        *arrays: TensorLikeT,
-        time_series: SeriesLike[DateTimeLike],
-        start_dt: NullableDatetime = None,
-        end_dt: NullableDatetime = None,
-        return_splitstate: bool = False,
+        array: _A1,
+        array2: _A2,
+        /,
+        *,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[False] = ...,
+    ) -> Generator[tuple[_A1, _A1, _A2, _A2], None, None]: ...  # pragma: no cover
+
+    @overload
+    def split(
+        self: Self,
+        array: _A1,
+        array2: _A2,
+        /,
+        *,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[True],
+    ) -> Generator[tuple[tuple[_A1, _A1, _A2, _A2], SplitState[date]], None, None]: ...  # pragma: no cover
+
+    @overload
+    def split(
+        self: Self,
+        array: _A1,
+        array2: _A2,
+        array3: _A3,
+        /,
+        *,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[False] = ...,
+    ) -> Generator[tuple[_A1, _A1, _A2, _A2, _A3, _A3], None, None]: ...  # pragma: no cover
+
+    @overload
+    def split(
+        self: Self,
+        array: _A1,
+        array2: _A2,
+        array3: _A3,
+        /,
+        *,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[True],
+    ) -> Generator[tuple[tuple[_A1, _A1, _A2, _A2, _A3, _A3], SplitState[date]], None, None]: ...  # pragma: no cover
+
+    @overload
+    def split(
+        self: Self,
+        *arrays: IntoArray,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[False] = ...,
+    ) -> Generator[tuple[Any, ...], None, None]: ...  # pragma: no cover
+
+    @overload
+    def split(
+        self: Self,
+        *arrays: IntoArray,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: Literal[True],
+    ) -> Generator[tuple[tuple[Any, ...], SplitState[date]], None, None]: ...  # pragma: no cover
+
+    @overload
+    def split(
+        self: Self,
+        *arrays: IntoArray,
+        time_series: IntoTimeSeries,
+        start_dt: DateTimeLike | None = ...,
+        end_dt: DateTimeLike | None = ...,
+        return_splitstate: bool,
     ) -> Generator[
-        tuple[TensorLikeT, ...] | tuple[tuple[TensorLikeT, ...], SplitState],
+        tuple[Any, ...] | tuple[tuple[Any, ...], SplitState[date]],
         None,
         None,
     ]: ...  # pragma: no cover
 
+    # `date | None` rather than `DateTimeLike | None`: `date` is the bound of the TypeVar, and only the overloads form
+    # the public contract.
     def split(
         self: Self,
-        *arrays: TensorLikeT,
-        time_series: SeriesLike[DateTimeLike],
-        start_dt: NullableDatetime = None,
-        end_dt: NullableDatetime = None,
+        *arrays: IntoArray,
+        time_series: IntoTimeSeries,
+        start_dt: date | None = None,
+        end_dt: date | None = None,
         return_splitstate: bool = False,
-    ) -> Generator[tuple[TensorLikeT, ...] | tuple[tuple[TensorLikeT, ...], SplitState], None, None]:
+    ) -> Generator[tuple[IntoArray, ...] | tuple[tuple[IntoArray, ...], SplitState[date]], None, None]:
         """Returns a generator of split arrays based on the `time_series`.
 
         The `time_series` argument is split on split state values to create boolean masks for training - from train_
@@ -484,13 +611,10 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
         Arguments:
             *arrays: The arrays to split. Must have the same length as `time_series`.
-            time_series: The time series used to create boolean mask for splits. It is not required to be sorted, but it
-                must support:
-
-                - comparison operators (with other date-like objects).
-                - bitwise operators (with other boolean arrays).
-                - `.min()` and `.max()` methods.
-                - `.shape` attribute.
+            time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not
+                required to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted,
+                as is a `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`,
+                elementwise comparison against a date-like scalar, and `&` between the resulting masks.
             start_dt: The start of the time period. If provided, it is used in place of the `time_series.min()`.
             end_dt: The end of the time period. If provided,it is used in place of the `time_series.max()`.
             return_splitstate: Whether to return the `SplitState` instance for each split.
@@ -517,18 +641,15 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             msg = "At least one array required as input"
             raise ValueError(msg)
 
-        arrays_: tuple[nw.DataFrame | nw.Series | np.ndarray, ...] = tuple(
-            nw.from_native(array, eager_only=True, allow_series=True, strict=False) for array in arrays
-        )
-        time_series_: nw.Series | np.ndarray = nw.from_native(time_series, series_only=True, strict=False)
+        arrays_ = tuple(wrap_array(array) for array in arrays)
+        time_series_ = wrap_time_series(time_series)
 
         ts_shape = time_series_.shape
         if len(ts_shape) != 1:
             msg = f"Time series must be 1-dimensional. Got {len(ts_shape)} dimensions."
             raise ValueError(msg)
 
-        a0 = arrays[0]
-        arr_len = a0.shape[0]
+        arr_len = arrays_[0].shape[0]
 
         if n_arrays > 1 and not all(a.shape[0] == arr_len for a in arrays_[1:]):
             msg = f"All arrays must have the same length. Got {[a.shape[0] for a in arrays_]}"
@@ -538,24 +659,22 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             msg = f"Time series and arrays must have the same length. Got {arr_len} and {ts_shape[0]}"
             raise ValueError(msg)
 
-        time_start, time_end = start_dt or time_series_.min(), end_dt or time_series_.max()
+        # Normalised rather than left as `Any`: a numpy or dask time series yields `np.datetime64`, which supports
+        # neither `relativedelta` arithmetic nor `SplitState`'s validation.
+        time_start = to_boundary(start_dt or time_series_.min())
+        time_end = to_boundary(end_dt or time_series_.max())
 
         if time_start >= time_end:
             msg = "`time_start` must be before `time_end`."
             raise ValueError(msg)
 
-        _index_methods = tuple(BACKEND_TO_INDEXING_METHOD.get(str(type(a)), default_indexing_method) for a in arrays_)
         for split in self._splits_from_period(time_start, time_end):
             train_mask = (time_series_ >= split.train_start) & (time_series_ < split.train_end)
             forecast_mask = (time_series_ >= split.forecast_start) & (time_series_ < split.forecast_end)
 
             train_forecast_arrays = tuple(
                 chain.from_iterable(
-                    (
-                        nw.to_native(_idx_method(_arr, train_mask), strict=False),
-                        nw.to_native(_idx_method(_arr, forecast_mask), strict=False),
-                    )
-                    for _arr, _idx_method in zip(arrays_, _index_methods, strict=True)
+                    (index_array(array, train_mask), index_array(array, forecast_mask)) for array in arrays_
                 ),
             )
 

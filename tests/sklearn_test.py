@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext as does_not_raise
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -13,7 +13,7 @@ from timebasedcv.sklearn import TimeBasedCVSplitter
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-    from tests.conftest import GeneratedTestData
+    from tests.conftest import CvKwargs, GeneratedTestData
 
 RNG = np.random.default_rng(seed=42)
 SIZE = 10
@@ -24,7 +24,7 @@ SIZE = 10
 err_msg_shape = "Invalid shape: "
 
 
-def test_cv_splitter(valid_kwargs: dict[str, Any], generate_test_data: GeneratedTestData) -> None:
+def test_cv_splitter(valid_kwargs: CvKwargs, generate_test_data: GeneratedTestData) -> None:
     """Tests the TimeBasedCVSplitter `__init__` and `split` methods."""
     start_dt, end_dt, time_series, X, y = generate_test_data
     cv = TimeBasedCVSplitter(
@@ -46,14 +46,15 @@ def test_cv_splitter(valid_kwargs: dict[str, Any], generate_test_data: Generated
         "positive": [True, False],
     }
 
+    # scikit-learn ships no type information, so `fit` is untyped.
     random_search_cv = RandomizedSearchCV(
         estimator=Ridge(),
         param_distributions=param_grid,
         cv=cv,
         n_jobs=-1,
-    ).fit(X, y)
+    ).fit(X, y)  # pyright: ignore[reportUnknownMemberType]
 
-    assert random_search_cv.best_estimator_ is not None
+    assert hasattr(random_search_cv, "best_estimator_")
 
 
 @pytest.mark.parametrize(
@@ -69,7 +70,7 @@ def test_cv_splitter_validate_split(
     x_extra: int,
     y_extra: int,
     g_extra: int,
-    context: AbstractContextManager[Any],
+    context: AbstractContextManager[object],
 ) -> None:
     """Test the TimeBasedCVSplitter._validate_split_args static method."""
     with context:
@@ -79,3 +80,13 @@ def test_cv_splitter_validate_split(
             y=RNG.normal(size=(SIZE + y_extra,)),
             groups=RNG.normal(size=(SIZE + g_extra, 2)),
         )
+
+
+def test_cv_splitter_validates_shape_only_arrays() -> None:
+    """Arrays with a `shape` but no `__getitem__`, such as `scipy.sparse.coo_matrix`, are length-checked too."""
+
+    class ShapeOnly:
+        shape = (SIZE + 1, 2)
+
+    with pytest.raises(ValueError, match=err_msg_shape):
+        TimeBasedCVSplitter._validate_split_args(size=SIZE, X=ShapeOnly())

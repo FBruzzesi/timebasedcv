@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from contextlib import nullcontext as does_not_raise
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias, TypedDict, get_args
 
-import narwhals as nw
+import narwhals.stable.v1 as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -13,19 +13,35 @@ import pytest
 from dateutil.relativedelta import relativedelta
 
 from timebasedcv import ExpandingTimeSplit, RollingTimeSplit, TimeBasedSplit
-from timebasedcv.core import _CoreTimeBasedSplit
+from timebasedcv._typing import FrequencyUnit
+from timebasedcv.core import _DELTA_FACTORIES, _CoreTimeBasedSplit
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from contextlib import AbstractContextManager
 
-    from narwhals.typing import IntoDataFrame
+    from numpy.typing import NDArray
+    from typing_extensions import assert_type
 
-    from tests.conftest import GeneratedTestData
-    from timebasedcv._typing import FrequencyUnit, TensorLike
+    from tests.conftest import ArrayConstructor, Backend, CvKwargs, GeneratedTestData
+    from timebasedcv import SplitState
+    from timebasedcv._typing import IntoArray, IntoTimeSeries
 
-DateTimeValue: TypeAlias = datetime | date | pd.Timestamp
-"""Any of the concrete date-like types accepted as split boundaries."""
+    def check_public_types(cv: TimeBasedSplit, frame: pl.DataFrame, series: pl.Series, ts: pd.Timestamp) -> None:
+        """Never executed: pins the types users get back, which the runtime `isinstance` checks below cannot see."""
+        for split in cv.split(frame, series, time_series=series):
+            assert_type(split, tuple[pl.DataFrame, pl.DataFrame, pl.Series, pl.Series])
+        for arrays, state in cv.split(frame, time_series=series, return_splitstate=True):
+            assert_type(arrays, tuple[pl.DataFrame, pl.DataFrame])
+            assert_type(state, SplitState[date])
+        assert_type(SplitState(ts, ts, ts, ts), SplitState[pd.Timestamp])
+
+
+DateTimeValue: TypeAlias = date
+"""A concrete date-like split boundary.
+
+Spelled as `date` rather than `datetime | date | pd.Timestamp`: `pd.Timestamp` is a subclass of `datetime`, which is a
+subclass of `date`, so `date` already describes all three.
+"""
 
 RNG = np.random.default_rng(seed=42)
 
@@ -36,10 +52,9 @@ end_dt = pd.Timestamp(2023, 1, 31)
 time_series = pd.Series(pd.date_range(start_dt, end_dt, freq="D"))
 size = len(time_series)
 
-df = pd.DataFrame(data=RNG.normal(size=(size, 2)), columns=["a", "b"]).assign(
-    date=time_series,
-    y=lambda t: t[["a", "b"]].sum(axis=1),
-)
+
+features = RNG.normal(size=(size, 2))
+df = pd.DataFrame(data=features, columns=["a", "b"]).assign(date=time_series, y=features.sum(axis=1))
 
 X, y = df[["a", "b"]], df["y"]
 
@@ -95,14 +110,16 @@ err_msg_shape = "Invalid shape: "
     ],
 )
 def test_core_init(
-    base_kwargs: dict[str, Any],
+    base_kwargs: CvKwargs,
     arg_name: str,
     arg_value: str | float | None,
-    context: AbstractContextManager[Any],
+    context: AbstractContextManager[object],
 ) -> None:
     """Tests initialization of _CoreTimeBasedSplit with different input values."""
     with context:
-        kwargs = {**base_kwargs, arg_name: arg_value}
+        # `dict[str, Any]` on purpose: half of the table above is deliberately the wrong type, which is what the
+        # runtime validation under test is for. A `CvKwargs` here would reject those rows statically.
+        kwargs: dict[str, Any] = {**base_kwargs, arg_name: arg_value}
         obj = _CoreTimeBasedSplit(**kwargs)
 
         assert repr(obj) == (
@@ -118,8 +135,48 @@ def test_core_init(
 
 
 @pytest.mark.parametrize(
-    ("frequency", "train_size", "forecast_horizon", "gap", "stride"),
-    [("days", 7, 7, 1, None), ("hours", 48, 24, 0, 2), ("weeks", 4, 1, 1, 1)],
+    ("frequency", "train_size", "forecast_horizon", "gap", "stride", "expected_deltas"),
+    [
+        (
+            "days",
+            7,
+            7,
+            1,
+            None,
+            (relativedelta(days=7), relativedelta(days=7), relativedelta(days=1), relativedelta(days=7)),
+        ),
+        (
+            "hours",
+            48,
+            24,
+            0,
+            2,
+            (relativedelta(hours=48), relativedelta(hours=24), relativedelta(hours=0), relativedelta(hours=2)),
+        ),
+        (
+            "weeks",
+            4,
+            1,
+            1,
+            1,
+            (relativedelta(weeks=4), relativedelta(weeks=1), relativedelta(weeks=1), relativedelta(weeks=1)),
+        ),
+        (
+            # `relativedelta` has no `milliseconds` keyword, so the implementation converts to microseconds. Before
+            # that conversion existed, every `*_delta` property raised `TypeError` for this (documented) frequency.
+            "milliseconds",
+            250,
+            500,
+            10,
+            100,
+            (
+                relativedelta(microseconds=250_000),
+                relativedelta(microseconds=500_000),
+                relativedelta(microseconds=10_000),
+                relativedelta(microseconds=100_000),
+            ),
+        ),
+    ],
 )
 def test_core_properties(
     frequency: FrequencyUnit,
@@ -127,8 +184,9 @@ def test_core_properties(
     forecast_horizon: int,
     gap: int,
     stride: int | None,
+    expected_deltas: tuple[relativedelta, relativedelta, relativedelta, relativedelta],
 ) -> None:
-    """Tests the properties of _CoreTimeBasedSplit."""
+    """Tests the properties of _CoreTimeBasedSplit against explicit expected deltas."""
     cv = _CoreTimeBasedSplit(
         frequency=frequency,
         train_size=train_size,
@@ -136,11 +194,30 @@ def test_core_properties(
         gap=gap,
         stride=stride,
     )
+    expected_train, expected_forecast, expected_gap, expected_stride = expected_deltas
 
-    assert cv.train_delta == relativedelta(**{frequency: train_size})
-    assert cv.forecast_delta == relativedelta(**{frequency: forecast_horizon})
-    assert cv.gap_delta == relativedelta(**{frequency: gap})
-    assert cv.stride_delta == relativedelta(**{frequency: stride or forecast_horizon})
+    assert cv.train_delta == expected_train
+    assert cv.forecast_delta == expected_forecast
+    assert cv.gap_delta == expected_gap
+    assert cv.stride_delta == expected_stride
+
+
+def test_core_properties_every_frequency_is_usable() -> None:
+    """Every advertised `FrequencyUnit` must yield a `relativedelta` instead of raising.
+
+    Regression test: `frequency="milliseconds"` is documented and passes validation, but `relativedelta` has no
+    `milliseconds` keyword, so every `*_delta` property used to raise `TypeError`. Driven off `get_args` so that a new
+    unit added to `FrequencyUnit` is covered automatically.
+    """
+    assert set(_DELTA_FACTORIES) == set(get_args(FrequencyUnit))
+
+    for frequency in _DELTA_FACTORIES:
+        cv = _CoreTimeBasedSplit(frequency=frequency, train_size=2, forecast_horizon=1, gap=1, stride=1)
+
+        assert isinstance(cv.train_delta, relativedelta), f"train_delta failed for {frequency}"
+        assert isinstance(cv.forecast_delta, relativedelta), f"forecast_delta failed for {frequency}"
+        assert isinstance(cv.gap_delta, relativedelta), f"gap_delta failed for {frequency}"
+        assert isinstance(cv.stride_delta, relativedelta), f"stride_delta failed for {frequency}"
 
 
 @pytest.mark.parametrize(
@@ -155,10 +232,10 @@ def test_core_properties(
     ],
 )
 def test_core_splits_from_period(
-    valid_kwargs: dict[str, Any],
+    valid_kwargs: CvKwargs,
     time_start: DateTimeValue,
     time_end: DateTimeValue,
-    context: AbstractContextManager[Any],
+    context: AbstractContextManager[object],
 ) -> None:
     """Tests the _CoreTimeBasedSplit._splits_from_period method."""
     cv = _CoreTimeBasedSplit(**valid_kwargs)
@@ -169,15 +246,31 @@ def test_core_splits_from_period(
         assert n_splits == cv.n_splits_of(time_series=pd.Series(pd.date_range(time_start, time_end, freq="D")))
 
 
-def test_core_splits_from_period_invalid(base_kwargs: dict[str, Any]) -> None:
+def test_core_splits_from_period_invalid(base_kwargs: CvKwargs) -> None:
     """Tests the _CoreTimeBasedSplit._splits_from_period method invalid args."""
-    msg = r"Either `time_series` or \(`start_dt`, `end_dt`\) pair must be provided."
-    with pytest.raises(ValueError, match=msg):  # noqa: PT012
+    with pytest.raises(ValueError, match=err_msg_no_time):  # noqa: PT012
         cv = _CoreTimeBasedSplit(**base_kwargs)
         cv.n_splits_of(start_dt=start_dt)
 
 
+def test_core_n_splits_of_unordered_bounds(base_kwargs: CvKwargs) -> None:
+    """`n_splits_of` rejects a `start_dt` that is not before `end_dt` before generating any split."""
+    cv = _CoreTimeBasedSplit(**base_kwargs)
+
+    with pytest.raises(ValueError, match=r"`start_dt` must be before `end_dt`."):
+        cv.n_splits_of(start_dt=end_dt, end_dt=start_dt)
+
+
 # Tests for TimeBasedSplit
+
+
+class _InvalidSplitKwargs(TypedDict, total=False):
+    """Overrides applied to an otherwise-valid `split` call to make it invalid."""
+
+    arrays: tuple[IntoArray, ...]
+    time_series: IntoTimeSeries
+    start_dt: pd.Timestamp
+    end_dt: pd.Timestamp
 
 
 @pytest.mark.parametrize(
@@ -190,7 +283,7 @@ def test_core_splits_from_period_invalid(base_kwargs: dict[str, Any]) -> None:
         {"start_dt": pd.Timestamp(2023, 1, 1), "end_dt": pd.Timestamp(2023, 1, 1)},
     ],
 )
-def test_timebasedcv_split_invalid(valid_kwargs: dict[str, Any], kwargs: dict[str, Any]) -> None:
+def test_timebasedcv_split_invalid(valid_kwargs: CvKwargs, kwargs: _InvalidSplitKwargs) -> None:
     """Test the TimeBasedSplit.split method with invalid arguments."""
     cv = TimeBasedSplit(**valid_kwargs)
     arrays_ = kwargs.get("arrays", (X, y))
@@ -202,47 +295,63 @@ def test_timebasedcv_split_invalid(valid_kwargs: dict[str, Any], kwargs: dict[st
         next(cv.split(*arrays_, time_series=time_series_, start_dt=start_dt_, end_dt=end_dt_))
 
 
+def test_timebasedcv_split_rejects_multidimensional_time_series(valid_kwargs: CvKwargs) -> None:
+    """A `time_series` with more than one dimension is rejected up front."""
+    cv = TimeBasedSplit(**valid_kwargs)
+    ts_2d = np.arange(size * 2).reshape(size, 2)
+
+    with pytest.raises(ValueError, match=r"Time series must be 1-dimensional. Got 2 dimensions."):
+        next(cv.split(X, time_series=ts_2d))
+
+
 @pytest.mark.parametrize("return_splitstate", [True, False])
 def test_timebasedcv_split_dataframes(
-    valid_kwargs: dict[str, Any],
-    frame_constructor: Callable[[dict[str, Any]], IntoDataFrame],
+    valid_kwargs: CvKwargs,
+    backend: Backend,
     generate_test_data: GeneratedTestData,
     return_splitstate: bool,  # noqa: FBT001
 ) -> None:
     """Tests the TimeBasedSplit.split method on different dataframe constructors."""
     cv = TimeBasedSplit(**valid_kwargs)
 
-    start_dt, end_dt, time_series, X, y = generate_test_data
+    start_dt_, end_dt_, time_series_, X_, y_ = generate_test_data
 
     data = {
-        "x0": X[:, 0],
-        "x1": X[:, 1],
-        "y": y,
-        "ts": time_series,
+        "x0": X_[:, 0],
+        "x1": X_[:, 1],
+        "y": y_,
+        "ts": time_series_,
     }
 
-    df = nw.from_native(frame_constructor(data), eager_only=True)
+    frame = nw.from_dict(data, backend=backend)
 
-    arrays_ = (df.select("x0", "x1").to_native(), df["y"].to_native())
-    time_series_ = df["ts"].to_native()
+    features = frame.select("x0", "x1").to_native()
+    target = frame["y"].to_native()
+    timestamps = frame["ts"].to_native()
 
-    n_arrays = len(arrays_)
-    split_results = next(
-        cv.split(
-            *arrays_,
-            time_series=time_series_,
-            start_dt=start_dt,
-            end_dt=end_dt,
-            return_splitstate=return_splitstate,
-        ),
-    )
+    expected_len = 4  # two input arrays, each yielding a train and a forecast slice
 
+    # Branch on the literal rather than forwarding the parametrized `bool`, so that the `return_splitstate` overloads
+    # narrow and the unpacking below is actually checked.
     if return_splitstate:
-        train_forecast, _ = split_results
+        train_forecast, _ = next(
+            cv.split(
+                features, target, time_series=timestamps, start_dt=start_dt_, end_dt=end_dt_, return_splitstate=True
+            ),
+        )
     else:
-        train_forecast = split_results
+        train_forecast = next(
+            cv.split(
+                features,
+                target,
+                time_series=timestamps,
+                start_dt=start_dt_,
+                end_dt=end_dt_,
+                return_splitstate=False,
+            ),
+        )
 
-    assert len(train_forecast) == n_arrays * 2
+    assert len(train_forecast) == expected_len
 
 
 # Golden / boundary-value tests
@@ -357,9 +466,10 @@ def test_split_rolling_constant_train_size() -> None:
     rng = np.random.default_rng(seed=123)
     _y = pd.Series(rng.normal(size=len(ts)))
 
-    train_periods = []
-    for _, split_state in cv.split(_y, time_series=ts, return_splitstate=True):
-        train_periods.append(split_state.train_end - split_state.train_start)
+    train_periods = [
+        split_state.train_end - split_state.train_start
+        for _, split_state in cv.split(_y, time_series=ts, return_splitstate=True)
+    ]
 
     assert len(set(train_periods)) == 1, "Rolling window should have constant train period length"
 
@@ -411,45 +521,59 @@ def test_rolling_time_split_smoke() -> None:
 
 @pytest.mark.parametrize("return_splitstate", [True, False])
 def test_timebasedcv_split_arrays(
-    valid_kwargs: dict[str, Any],
-    array_constructor: Callable[[np.ndarray], TensorLike],
+    valid_kwargs: CvKwargs,
+    array_constructor: ArrayConstructor,
     generate_test_data: GeneratedTestData,
     return_splitstate: bool,  # noqa: FBT001
 ) -> None:
-    """Tests the TimeBasedSplit.split method on different dataframe constructors."""
+    """Tests the TimeBasedSplit.split method on different array constructors."""
     cv = TimeBasedSplit(**valid_kwargs)
 
-    start_dt, end_dt, time_series, X, y = generate_test_data
+    start_dt_, end_dt_, time_series_, X_, y_ = generate_test_data
 
-    arrays_ = (array_constructor(X), array_constructor(y))
-    time_series_ = array_constructor(time_series)
+    features = array_constructor(X_)
+    target = array_constructor(y_)
+    timestamps = array_constructor(time_series_)
 
-    n_arrays = len(arrays_)
-    split_results = next(
-        cv.split(
-            *arrays_,
-            time_series=time_series_,
-            start_dt=start_dt,
-            end_dt=end_dt,
-            return_splitstate=return_splitstate,
-        ),
-    )
+    expected_len = 4  # two input arrays, each yielding a train and a forecast slice
 
     if return_splitstate:
-        train_forecast, _ = split_results
+        train_forecast, _ = next(
+            cv.split(
+                features, target, time_series=timestamps, start_dt=start_dt_, end_dt=end_dt_, return_splitstate=True
+            ),
+        )
     else:
-        train_forecast = split_results
+        train_forecast = next(
+            cv.split(
+                features,
+                target,
+                time_series=timestamps,
+                start_dt=start_dt_,
+                end_dt=end_dt_,
+                return_splitstate=False,
+            ),
+        )
 
-    assert len(train_forecast) == n_arrays * 2
+    assert len(train_forecast) == expected_len
 
 
 # Tests for non-pandas backends: Polars and PyArrow
 
 
-_BASE_CV_KWARGS = {"frequency": "days", "train_size": 5, "forecast_horizon": 3, "gap": 0, "stride": 3}
+_BASE_CV_KWARGS: CvKwargs = {"frequency": "days", "train_size": 5, "forecast_horizon": 3, "gap": 0, "stride": 3}
 
 
-def _make_test_data() -> dict[str, Any]:
+class _BackendTestData(TypedDict):
+    """The columns `_make_test_data` produces, typed so that the backend constructors below are checked."""
+
+    time: pd.DatetimeIndex
+    x0: NDArray[np.float64]
+    x1: NDArray[np.float64]
+    y: NDArray[np.float64]
+
+
+def _make_test_data() -> _BackendTestData:
     """Shared helper for multi-backend tests."""
     rng = np.random.default_rng(seed=99)
     dates = pd.date_range("2023-01-01", "2023-01-20", freq="D")
@@ -488,14 +612,16 @@ def test_split_polars_preserves_types() -> None:
 def test_split_pyarrow_preserves_types() -> None:
     """Verifies that splitting PyArrow tables returns PyArrow types."""
     data = _make_test_data()
-    table_pa = pa.table({"x0": data["x0"], "x1": data["x1"]})
-    ts_pa = pa.table({"time": data["time"]})["time"]
+    # `.tolist()` rather than the raw arrays: `pyarrow-stubs` types `pa.table`'s dict values as `Sequence | Array`,
+    # which excludes `ndarray` and `DatetimeIndex` even though both work at runtime.
+    table_pa = pa.table({"x0": data["x0"].tolist(), "x1": data["x1"].tolist()})
+    ts_pa = pa.table({"time": data["time"].to_list()})["time"]
 
     cv = TimeBasedSplit(**_BASE_CV_KWARGS)
 
-    start_dt = data["time"].min()
-    end_dt = data["time"].max()
-    for X_train, X_forecast in cv.split(table_pa, time_series=ts_pa, start_dt=start_dt, end_dt=end_dt):
+    start_dt_ = data["time"].min()
+    end_dt_ = data["time"].max()
+    for X_train, X_forecast in cv.split(table_pa, time_series=ts_pa, start_dt=start_dt_, end_dt=end_dt_):
         assert isinstance(X_train, pa.Table), f"Expected PyArrow Table, got {type(X_train)}"
         assert isinstance(X_forecast, pa.Table), f"Expected PyArrow Table, got {type(X_forecast)}"
 
@@ -525,8 +651,8 @@ def test_split_cross_backend_consistency() -> None:
     data = _make_test_data()
     cv = TimeBasedSplit(**_BASE_CV_KWARGS)
 
-    start_dt = data["time"].min()
-    end_dt = data["time"].max()
+    start_dt_ = data["time"].min()
+    end_dt_ = data["time"].max()
 
     ts_pd = pd.Series(data["time"])
     df_pd = pd.DataFrame({"x0": data["x0"], "x1": data["x1"]})
@@ -536,8 +662,10 @@ def test_split_cross_backend_consistency() -> None:
     y_pl = pl.Series("y", data["y"])
     ts_pl = pl.Series("time", data["time"])
 
-    table_pa = pa.table({"x0": data["x0"], "x1": data["x1"]})
-    ts_pa = pa.table({"time": data["time"]})["time"]
+    # `.tolist()` rather than the raw arrays: `pyarrow-stubs` types `pa.table`'s dict values as `Sequence | Array`,
+    # which excludes `ndarray` and `DatetimeIndex` even though both work at runtime.
+    table_pa = pa.table({"x0": data["x0"].tolist(), "x1": data["x1"].tolist()})
+    ts_pa = pa.table({"time": data["time"].to_list()})["time"]
 
     pd_shapes = [(X_tr.shape[0], X_fc.shape[0]) for X_tr, X_fc, _, _ in cv.split(df_pd, y_pd, time_series=ts_pd)]
 
@@ -545,7 +673,7 @@ def test_split_cross_backend_consistency() -> None:
 
     pa_shapes = [
         (X_tr.num_rows, X_fc.num_rows)
-        for X_tr, X_fc in cv.split(table_pa, time_series=ts_pa, start_dt=start_dt, end_dt=end_dt)
+        for X_tr, X_fc in cv.split(table_pa, time_series=ts_pa, start_dt=start_dt_, end_dt=end_dt_)
     ]
 
     assert pd_shapes == pl_shapes, f"Pandas vs Polars shape mismatch: {pd_shapes} != {pl_shapes}"

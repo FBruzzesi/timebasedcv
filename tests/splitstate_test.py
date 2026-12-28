@@ -12,8 +12,12 @@ from timebasedcv.splitstate import SplitState
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-DateTimeValue: TypeAlias = datetime | date | pd.Timestamp
-"""Any of the concrete date-like types accepted by `SplitState`."""
+DateTimeValue: TypeAlias = date
+"""A concrete date-like boundary accepted by `SplitState`.
+
+Spelled as `date` rather than `datetime | date | pd.Timestamp`: `pd.Timestamp` is a subclass of `datetime`, which is a
+subclass of `date`, so `date` already describes all three.
+"""
 
 
 @pytest.mark.parametrize(
@@ -90,16 +94,18 @@ def test_splitstate_valid(  # noqa: PLR0913, PLR0917
 )
 def test_splitstate_invalid(
     train_start: DateTimeValue | str,
-    context: AbstractContextManager[Any],
+    context: AbstractContextManager[object],
 ) -> None:
     """Test the SplitState class with mixed input values types or unordered datetypes."""
+    # `dict[str, Any]` on purpose: `train_start` is deliberately mistyped, which is what the runtime validation rejects.
+    kwargs: dict[str, Any] = {
+        "train_start": train_start,
+        "train_end": datetime(2023, 1, 31),
+        "forecast_start": datetime(2023, 2, 1),
+        "forecast_end": datetime(2023, 2, 28),
+    }
     with context:
-        SplitState(
-            train_start=train_start,
-            train_end=datetime(2023, 1, 31),
-            forecast_start=datetime(2023, 2, 1),
-            forecast_end=datetime(2023, 2, 28),
-        )
+        SplitState(**kwargs)
 
 
 def test_splitstate_add() -> None:
