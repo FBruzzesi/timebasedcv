@@ -26,8 +26,8 @@ jobs:
           enable-cache: "true"
           cache-suffix: "3.12"
           cache-dependency-glob: "pyproject.toml"
-      - name: Run linter and formatter
-        run: make lint
+      - name: Run prek hooks
+        run: uvx prek run --all-files --show-diff-on-failure
 
   typing:
     runs-on: ubuntu-latest

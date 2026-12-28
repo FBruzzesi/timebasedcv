@@ -81,13 +81,7 @@ dev = [
 ]
 
 [tool.uv.build-backend]
-source-include = [
-  "src/*",
-  "tests/*",
-]
-wheel-include = [
-  "src/*",
-]
+source-include = ["tests/**"]
 
 [tool.ruff]
 line-length = 120

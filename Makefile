@@ -21,10 +21,10 @@ test:
 	uv run --all-extras --group testing pytest tests --cov=src --cov=tests --cov-fail-under=95 -n auto
 
 typing:
+	uv run --group typing --all-extras ty check $(sources)
 	uv run --group typing --all-extras pyrefly check $(sources)
 	uv run --group typing --all-extras mypy $(sources)
 	uv run --group typing --all-extras pyright $(sources)
-	uv run --group typing --all-extras ty check $(sources)
 
 check: lint test typing clean-folders
 
