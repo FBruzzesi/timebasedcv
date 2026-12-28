@@ -63,8 +63,8 @@ We introduce two main classes:
 
 * Thanks to [Narwhals](https://narwhals-dev.github.io/narwhals/){:target="_blank"}, `TimeBasedSplit` works out of the
     box with `pandas`, `polars`, `pyarrow` and any other dataframe library supported by Narwhals.
-* Thanks to the array API, `TimeBasedSplit` works out of the box with `numpy`, `cupy`, `dask.array` and any other array
-    library that support slicing à la numpy.
+* Thanks to the array API, `TimeBasedSplit` works out of the box with `numpy`, `dask.array` and any other array library
+    that support slicing _à la_ numpy.
 
 ## Installation 💻
 

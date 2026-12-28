@@ -115,3 +115,14 @@ random_search_cv.best_params_
 ```terminal
 {'positive': False, 'fit_intercept': False, 'alpha': 0.522}
 ```
+
+!!! warning "Periods without data"
+
+    Splits follow the calendar, so a period with no data can give an empty train or forecast set, and scikit-learn
+    scores that split as `nan`.
+
+    To leave those splits out, filter them and pass the resulting list as `cv`:
+
+    ```python
+    cv = [(train, test) for train, test in cv.split() if len(train) and len(test)]
+    ```

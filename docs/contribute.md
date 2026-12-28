@@ -39,8 +39,8 @@ To format the code, you can run the following commands:
 
     ```bash
     uvx ruff version
-    uvx ruff format timebasedcv tests
-    uvx ruff check timebasedcv tests --fix
+    uvx ruff format src tests
+    uvx ruff check src tests --fix
     uvx ruff clean
     ```
 

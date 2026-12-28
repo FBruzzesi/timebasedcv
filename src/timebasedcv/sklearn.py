@@ -85,7 +85,7 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
             "weeks", "months" or "years".
             - If `window` is not one of "rolling" or "expanding".
             - If `mode` is not one of "forward" or "backward"
-            - If `train_size`, `forecast_horizon`, `gap` or `stride` are not strictly positive.
+            - If `gap` or `stride` is negative, or `train_size` or `forecast_horizon` are not strictly positive.
         TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` are not of type `int`.
 
     Examples:
