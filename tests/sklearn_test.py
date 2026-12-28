@@ -102,6 +102,34 @@ def test_cv_splitter_validates_shape_only_arrays() -> None:
         TimeBasedCVSplitter._validate_split_args(size=SIZE, X=ShapeOnly())
 
 
+@pytest.mark.parametrize(
+    ("array", "context"),
+    [
+        ([0] * SIZE, does_not_raise()),
+        ([0] * (SIZE + 1), pytest.raises(ValueError, match=err_msg_shape)),
+        ([0] * (SIZE - 1), pytest.raises(ValueError, match=err_msg_shape)),
+        (None, does_not_raise()),
+    ],
+)
+def test_cv_splitter_validates_length(array: object, context: AbstractContextManager[object]) -> None:
+    """Lists have no `shape`, so their `len()` is checked."""
+    with context:
+        TimeBasedCVSplitter._validate_split_args(size=SIZE, X=array)
+
+
+def test_cv_splitter_prefers_shape_over_len() -> None:
+    """Scipy sparse matrices have a `shape` but raise on `len()`."""
+
+    class SparseLike:
+        shape = (SIZE, 2)
+
+        def __len__(self) -> int:
+            msg = "sparse matrix length is ambiguous"
+            raise TypeError(msg)
+
+    TimeBasedCVSplitter._validate_split_args(size=SIZE, X=SparseLike())
+
+
 def test_cv_splitter_repr(base_kwargs: CvKwargs, generate_test_data: GeneratedTestData) -> None:
     """The repr shows the actual settings."""
     start_dt, _, time_series, _, _ = generate_test_data

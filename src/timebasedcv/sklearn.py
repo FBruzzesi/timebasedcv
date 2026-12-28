@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sized
 from importlib.metadata import version
 from typing import TYPE_CHECKING
 
@@ -227,8 +228,16 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         size: int,
         **arrays: object,
     ) -> None:
-        """Check that the arguments of `split` and `get_n_splits` have length `size`, if they have a `shape`."""
+        """Check that every array with a `shape` or a length has length `size`."""
         for name, array in arrays.items():
-            if isinstance(array, HasShape) and array.shape[0] != size:
-                msg = f"Invalid shape: {name}.shape[0]={array.shape[0]} doesn't match time_series.shape[0]={size}"
+            # `shape` first, as scipy sparse matrices refuse `len()`.
+            if isinstance(array, HasShape):
+                length = array.shape[0]
+            elif isinstance(array, Sized):
+                length = len(array)
+            else:
+                continue
+
+            if length != size:
+                msg = f"Invalid shape: {name} has length {length}, but time_series has length {size}"
                 raise ValueError(msg)
