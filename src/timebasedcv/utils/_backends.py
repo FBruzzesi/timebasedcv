@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 import narwhals.stable.v1 as nw
 import numpy as np
+from narwhals.dependencies import is_pandas_index
 
 from timebasedcv._typing import MaskIndexable, NarwhalsArray, NarwhalsMask, TimeComparable
 
@@ -138,19 +139,34 @@ def _to_datetime64(value: date) -> np.datetime64:
 
 
 def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
-    """Check that all the dataframes and series come from the same library. Numpy and dask arrays are not restricted.
+    """Check that all dataframes and series share one library, and that all arrays share one library.
+
+    The two groups are independent: `numpy` arrays can be combined with `pandas` dataframes, but `numpy` cannot be mixed
+    with `dask`, nor `pandas` with `polars`.
 
     Arguments:
         *arrays: The wrapped arrays, including the time series.
 
     Raises:
-        TypeError: If more than one dataframe library is found.
+        TypeError: If either group contains more than one library.
     """
-    libraries = {str(array.implementation) for array in arrays if isinstance(array, NarwhalsArray)}
-    if len(libraries) > 1:
-        # Not left to the libraries: polars silently selects no rows given a pandas mask.
-        msg = f"All dataframes and series must come from the same library. Got {', '.join(sorted(libraries))}."
-        raise TypeError(msg)
+    dataframe_libraries: set[str] = set()
+    array_libraries: set[str] = set()
+    for array in arrays:
+        if isinstance(array, NarwhalsArray):
+            dataframe_libraries.add(str(array.implementation))
+        elif is_pandas_index(array):  # Valid as time series, but not wrapped by narwhals.
+            dataframe_libraries.add("pandas")
+        elif isinstance(array, np.ndarray):  # Subclasses can be defined in any module.
+            array_libraries.add("numpy")
+        else:
+            array_libraries.add(type(array).__module__.split(".")[0])
+
+    # Not left to the libraries: polars silently selects no rows given a pandas mask.
+    for kind, libraries in (("dataframes and series", dataframe_libraries), ("arrays", array_libraries)):
+        if len(libraries) > 1:
+            msg = f"All {kind} must come from the same library. Got {', '.join(sorted(libraries))}."
+            raise TypeError(msg)
 
 
 def index_array(array: MaskIndexable, mask: BoolMask) -> IntoArray:

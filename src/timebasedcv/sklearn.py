@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from timebasedcv._typing import HasShape
+from timebasedcv._typing import HasShape, NarwhalsArray
 from timebasedcv.core import TimeBasedSplit
 from timebasedcv.utils._backends import to_boundary, wrap_time_series
 
@@ -197,10 +197,16 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         self._validate_split_args(self.size_, X=X, y=y, groups=groups)
 
         _indexes: NDArray[np.intp] = np.arange(self.size_, dtype=np.intp)
+        # The indices are numpy, and arrays from different libraries (e.g. dask) cannot be combined.
+        time_series: IntoTimeSeries = (
+            self.time_series_
+            if isinstance(wrap_time_series(self.time_series_), NarwhalsArray)
+            else np.asarray(self.time_series_)
+        )
 
         yield from self.splitter.split(
             _indexes,
-            time_series=self.time_series_,
+            time_series=time_series,
             start_dt=self.start_dt_,
             end_dt=self.end_dt_,
             return_splitstate=False,

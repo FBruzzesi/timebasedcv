@@ -618,7 +618,8 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
         Arguments:
             *arrays: The arrays to split. Must have the same length as `time_series`. Dataframes and series, including
-                `time_series`, must all come from the same library. They can be combined with `numpy` and `dask` arrays.
+                `time_series`, must all come from the same library, and so must arrays. For example, `numpy` arrays can
+                be combined with `pandas` dataframes, but not with `dask` arrays.
             time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not
                 required to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted,
                 as is a `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`,
@@ -643,7 +644,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
                 - If no arrays are provided as input.
                 - If the arrays provided have different lengths.
                 - If the length of the time series does not match the length of the arrays.
-            TypeError: If dataframes and series come from different libraries.
+            TypeError: If dataframes and series, or arrays, come from different libraries.
         """
         n_arrays = len(arrays)
         if n_arrays == 0:
