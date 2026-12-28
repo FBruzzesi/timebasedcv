@@ -1,13 +1,17 @@
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
-  rev: 'v0.16.1'
+  rev: 'v0.17.8'
   hooks:
   # Run the formatter.
   - id: ruff-format
   # Run the linter.
-  - id: ruff
+  - id: ruff-check
     args: [ --fix ]
+- repo: https://github.com/zizmorcore/zizmor-pre-commit
+  rev: v1.33.1
+  hooks:
+    - id: zizmor
 - repo: https://github.com/codespell-project/codespell
   rev: 'v2.4.3'
   hooks:
@@ -15,16 +19,9 @@ repos:
     files: \.(py|rst|md)$
 - repo: https://github.com/adhtruong/mirrors-typos
   # Use mirror to avoid autoupdate issue: https://github.com/crate-ci/typos/issues/390
-  rev: 'v1.48.0'
+  rev: 'v1.53.0'
   hooks:
   - id: typos
-- repo: https://github.com/adamchainz/blacken-docs
-  rev: "1.20.0" # replace with latest tag on GitHub
-  hooks:
-  - id: blacken-docs
-    args: [ --skip-errors ]
-    additional_dependencies:
-    - black==22.12.0
 - repo: https://github.com/pre-commit/pre-commit-hooks
   rev: v6.0.0
   hooks:
