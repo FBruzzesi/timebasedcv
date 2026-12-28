@@ -3,18 +3,16 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, TypeGuard, TypeVar
 
-import narwhals.stable.v1 as nw
-import numpy as np
-from narwhals.dependencies import is_pandas_index
+import narwhals.stable.v2 as nw
+from narwhals.dependencies import get_numpy, is_numpy_array, is_pandas_index
 
 from timebasedcv._typing import MaskIndexable, NarwhalsArray, TimeComparable
 
 if TYPE_CHECKING:
-    from typing import Any
-
+    import numpy as np
     from numpy.typing import NDArray
 
-    from timebasedcv._typing import IntoArray, IntoTimeSeries
+    from timebasedcv._typing import IntoArray, IntoTimeSeries, Mask
 
 __all__ = (
     "check_same_library",
@@ -36,9 +34,8 @@ def wrap_array(array: IntoArray) -> MaskIndexable:
     Raises:
         TypeError: If `array` is neither supported by narwhals nor indexable by a boolean mask.
     """
-    wrapped = nw.from_native(array, eager_only=True, allow_series=True, strict=False)
-    # pyright picks an overload that ignores the pass-through case, hence the suppression.
-    if not isinstance(wrapped, MaskIndexable):  # pyright: ignore[reportUnnecessaryIsInstance]
+    wrapped = nw.from_native(array, eager_only=True, allow_series=True, pass_through=True)
+    if not isinstance(wrapped, MaskIndexable):
         msg = f"Cannot split an object of type `{type(array).__name__}`: it must have a `shape` and support indexing."
         raise TypeError(msg)
     return wrapped
@@ -50,7 +47,7 @@ def wrap_time_series(time_series: IntoTimeSeries) -> TimeComparable:
     Raises:
         TypeError: If `time_series` is neither supported by narwhals nor comparable elementwise.
     """
-    wrapped = nw.from_native(time_series, series_only=True, strict=False)
+    wrapped = nw.from_native(time_series, series_only=True, pass_through=True)
     if not isinstance(wrapped, TimeComparable):
         msg = (
             f"Cannot use an object of type `{type(time_series).__name__}` as time series: it must have a `shape` and "
@@ -60,9 +57,14 @@ def wrap_time_series(time_series: IntoTimeSeries) -> TimeComparable:
     return wrapped
 
 
-def load_if_dask(time_series: SeriesT) -> SeriesT | NDArray[Any]:
+def load_if_dask(time_series: SeriesT) -> SeriesT | NDArray[np.generic]:
     """Load a dask array in memory, so that it is not recomputed for every bound and mask."""
-    return np.asarray(time_series) if hasattr(time_series, "__dask_graph__") else time_series
+    if hasattr(time_series, "__dask_graph__"):
+        # NOTE: `dask.array` requires numpy, so it is always imported here.
+        import numpy as np  # noqa: PLC0415
+
+        return np.asarray(time_series)
+    return time_series
 
 
 def _is_valid_date(value: object) -> TypeGuard[date]:
@@ -83,14 +85,17 @@ def to_boundary(value: object) -> date:
     if _is_valid_date(value):
         return value
 
-    scalar = np.asarray(value)
-    if scalar.dtype.kind == "M":
-        # `item` returns an `int` at nanosecond resolution, and a `date` at day resolution.
-        scalar = scalar.astype("datetime64[us]")
+    if get_numpy() is not None:
+        import numpy as np  # noqa: PLC0415
 
-    boundary: object = scalar.item()
-    if _is_valid_date(boundary):
-        return boundary
+        scalar = np.asarray(value)
+        if scalar.dtype.kind == "M":
+            # `item` returns an `int` at nanosecond resolution, and a `date` at day resolution.
+            scalar = scalar.astype("datetime64[us]")
+
+        boundary: object = scalar.item()
+        if _is_valid_date(boundary):
+            return boundary
 
     msg = (
         f"Cannot infer a time boundary from a `{type(value).__name__}` value. Expected `date`, `datetime`, "
@@ -104,23 +109,23 @@ def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: da
     return to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max())
 
 
-def period_mask(time_series: TimeComparable, start: date, end: date) -> NDArray[np.bool_]:
+def period_mask(time_series: TimeComparable, start: date, end: date) -> Mask:
     """Compute the mask of the values of `time_series` in `[start, end)`. Missing dates are not selected.
 
     Raises:
         TypeError: If `time_series` is a `datetime64` array and `start` or `end` are timezone-aware.
     """
-    lower: date | np.datetime64 = start
-    upper: date | np.datetime64 = end
+    if isinstance(time_series, nw.Series):
+        return ((time_series >= start) & (time_series < end)).fill_null(value=False)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+    # NOTE: What narwhals does not wrap is an array or a pandas index, both of which require numpy.
+    import numpy as np  # noqa: PLC0415
+
     # Compared by type as timezone-aware pandas dtypes also have kind "M", and they do support aware bounds.
     dtype: object = getattr(time_series, "dtype", None)
-    if isinstance(dtype, np.dtype) and dtype.kind == "M":
-        lower, upper = _to_datetime64(start), _to_datetime64(end)
-
-    mask = (time_series >= lower) & (time_series < upper)
-    if isinstance(mask, nw.Series):
-        return np.asarray(mask.fill_null(value=False), dtype=np.bool_)  # pyright: ignore[reportUnknownMemberType]
-    return np.asarray(mask, dtype=np.bool_)
+    is_datetime64 = isinstance(dtype, np.dtype) and dtype.kind == "M"
+    lower, upper = (_to_datetime64(start), _to_datetime64(end)) if is_datetime64 else (start, end)
+    return np.asarray((time_series >= lower) & (time_series < upper), dtype=np.bool_)
 
 
 def _to_datetime64(value: date) -> np.datetime64:
@@ -130,6 +135,8 @@ def _to_datetime64(value: date) -> np.datetime64:
         raise TypeError(msg)
 
     # Through a string as `np.datetime64(value)` drops the nanoseconds of a `pd.Timestamp`.
+    import numpy as np  # noqa: PLC0415
+
     return np.datetime64(value.isoformat())
 
 
@@ -151,7 +158,7 @@ def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
             dataframe_libraries.add(array.implementation.name.lower())  # Its `str` depends on the narwhals version.
         elif is_pandas_index(array):  # Valid as time series, but not wrapped by narwhals.
             dataframe_libraries.add("pandas")
-        elif isinstance(array, np.ndarray):  # Subclasses can be defined in any module.
+        elif is_numpy_array(array):  # Subclasses can be defined in any module.
             array_libraries.add("numpy")
         else:
             array_libraries.add(type(array).__module__.split(".")[0])
@@ -162,9 +169,12 @@ def check_same_library(*arrays: MaskIndexable | TimeComparable) -> None:
             raise TypeError(msg)
 
 
-def filter_array(array: MaskIndexable, mask: NDArray[np.bool_]) -> IntoArray:
+def filter_array(array: MaskIndexable, mask: Mask) -> IntoArray:
     """Select the rows of a wrapped array where `mask` is true, as a native object of the original type."""
     if isinstance(array, NarwhalsArray):
+        if isinstance(mask, nw.Series):
+            return array.filter(mask).to_native()
         # A series rather than a list, which is up to 40 times slower.
         return array.filter(nw.new_series("mask", mask, nw.Boolean(), backend=array.implementation)).to_native()
-    return array[mask]
+    # `astype` as pandas 1.x returns an object array for nullable booleans.
+    return array[mask.to_numpy().astype(bool) if isinstance(mask, nw.Series) else mask]

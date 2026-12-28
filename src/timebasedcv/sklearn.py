@@ -12,10 +12,10 @@ from timebasedcv.utils._backends import load_if_dask, wrap_time_series
 
 sklearn_version: str = version("scikit-learn")
 
-if tuple(int(re.sub(r"\D", "", v)) for v in sklearn_version.split(".")) < (0, 19, 0):  # pragma: no cover
+if tuple(int(re.sub(r"\D", "", v)) for v in sklearn_version.split(".")) < (1, 0, 2):  # pragma: no cover
     msg: str = (
-        f"scikit-learn>=0.19.0 is required for this module. Found version {sklearn_version}.\nInstall it with "
-        "`python -m pip install scikit-learn>=0.19.0` or `python -m pip install timebasedcv[scikit-learn]`"
+        f"scikit-learn>=1.0.2 is required for this module. Found version {sklearn_version}.\nInstall it with "
+        "`python -m pip install scikit-learn>=1.0.2` or `python -m pip install timebasedcv[scikit-learn]`"
     )
     raise ImportError(msg)
 else:  # pragma: no cover

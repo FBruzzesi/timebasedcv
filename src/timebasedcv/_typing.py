@@ -4,6 +4,9 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, TypeVar, runtime_checkable
 
 if TYPE_CHECKING:
+    import narwhals.stable.v2 as nw
+    import numpy as np
+    from numpy.typing import NDArray
     from typing_extensions import Never, Self
     from typing_extensions import TypeVar as TypeVarWithDefault
 
@@ -14,6 +17,7 @@ __all__ = (
     "HasShape",
     "IntoArray",
     "IntoTimeSeries",
+    "Mask",
     "MaskIndexable",
     "ModeType",
     "NarwhalsArray",
@@ -71,6 +75,9 @@ class IntoArray(Protocol):
     def __getitem__(self, key: Never, /) -> object: ...
 
 
+Mask: TypeAlias = "nw.Series[Any] | NDArray[np.bool_]"
+"""The rows to select: a narwhals series if the time series is one, otherwise a numpy array."""
+
 IntoTimeSeries: TypeAlias = IntoArray
 """Anything accepted as the reference time series.
 
@@ -88,7 +95,7 @@ class MaskIndexable(Protocol):
 
     def __len__(self) -> int: ...
 
-    def __getitem__(self, mask: Any, /) -> Self: ...
+    def __getitem__(self, mask: NDArray[np.bool_], /) -> IntoArray: ...
 
 
 @runtime_checkable
@@ -117,10 +124,10 @@ class NarwhalsArray(Protocol):
     A protocol as `nw.DataFrame[Any].to_native()` returns `Any`. Only narwhals objects have a `to_native` method.
     """
 
-    # `Any` as narwhals does not export the type that `new_series` accepts as `backend`.
+    # `Any` as narwhals declares it with a private descriptor, which pyright does not match against `nw.Implementation`.
     @property
     def implementation(self) -> Any: ...
 
-    def filter(self, predicate: Any, /) -> Self: ...
+    def filter(self, predicate: nw.Series[Any], /) -> Self: ...
 
     def to_native(self) -> IntoArray: ...

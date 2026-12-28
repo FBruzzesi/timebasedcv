@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build>=0.11.0,<0.13.0"]
+requires = ["uv_build>=0.11.0,<0.15.0"]
 build-backend = "uv_build"
 
 [project]
@@ -10,21 +10,26 @@ authors = [{name = "Francesco Bruzzesi"}]
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
+keywords = ["cross-validation", "time-series", "machine-learning", "scikit-learn", "dataframe"]
 requires-python = ">=3.10"
 
 dependencies = [
-    "python-dateutil",
-    "numpy",
-    "narwhals>=1.31.0",
+    "narwhals>=2.0.0",
+    "python-dateutil>=2.8.2",
 ]
 
 classifiers = [
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Scientific/Engineering",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
@@ -33,17 +38,19 @@ classifiers = [
 documentation = "https://fbruzzesi.github.io/timebasedcv/"
 repository = "https://github.com/fbruzzesi/timebasedcv"
 issue-tracker = "https://github.com/fbruzzesi/timebasedcv/issues"
+changelog = "https://github.com/fbruzzesi/timebasedcv/releases"
 
 [project.optional-dependencies]
-scikit-learn = ["scikit-learn>=0.19"]
+scikit-learn = ["scikit-learn>=1.0.2"]
 
 [dependency-groups]
 testing = [
     "covdefaults>=2.3.0",
     "dask>=2023.1.0",
-    "pandas>=1.2.0",
-    "polars>=0.20.3",
-    "pyarrow>=11.0.0",
+    "numpy>=1.21.3",
+    "narwhals[pandas]",
+    "narwhals[polars]",
+    "narwhals[pyarrow]",
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",
     "pytest-xdist>=3.8.0",
