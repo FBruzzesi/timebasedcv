@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from tests.conftest import ArrayConstructor, Backend, CvKwargs, GeneratedTestData
     from timebasedcv import SplitState
-    from timebasedcv._typing import IntoArray, IntoTimeSeries
+    from timebasedcv._typing import IntoArray, IntoTimeSeries, ModeType, WindowType
 
     def check_public_types(cv: TimeBasedSplit, frame: pl.DataFrame, series: pl.Series, ts: pd.Timestamp) -> None:
         """Never executed: pins the types users get back, which the runtime `isinstance` checks below cannot see."""
@@ -711,6 +711,81 @@ def test_split_timezone_aware(base_kwargs: CvKwargs, backend: Backend) -> None:
         for result_arrays, expected_arrays in zip(result, expected, strict=True):
             for result_array, expected_array in zip(result_arrays, expected_arrays, strict=True):
                 assert np.array_equal(result_array, expected_array)
+
+
+_TIME_SERIES: dict[str, IntoTimeSeries] = {
+    "numpy": time_series.to_numpy(),
+    "pandas": time_series,
+    "pandas-index": pd.DatetimeIndex(time_series),
+    "pandas-object": pd.Series(time_series.dt.date, dtype=object),
+    "polars-datetime": pl.Series(time_series.tolist()),
+    "polars-date": pl.Series(time_series.dt.date.tolist()),
+    "pyarrow": pa.chunked_array([time_series.tolist()]),
+}
+
+
+@pytest.mark.parametrize("series_name", list(_TIME_SERIES))
+@pytest.mark.parametrize("start_type", [None, date, datetime, pd.Timestamp])
+@pytest.mark.parametrize("end_type", [None, date, datetime, pd.Timestamp])
+def test_split_bounds_of_different_types(
+    window: WindowType,
+    mode: ModeType,
+    series_name: str,
+    start_type: type[date] | None,
+    end_type: type[date] | None,
+) -> None:
+    """The type of the bounds does not change the splits, whatever the type of the time series and the other bound."""
+    if series_name == "pandas-object" and {start_type, end_type} & {datetime, pd.Timestamp}:
+        pytest.skip("Python does not compare the `date` objects in the series with a `datetime`.")
+
+    cv = TimeBasedSplit(frequency="days", train_size=10, forecast_horizon=5, stride=2, window=window, mode=mode)
+    index = np.arange(size)
+    ts = _TIME_SERIES[series_name]
+    start = None if start_type is None else start_type(2023, 1, 3)
+    end = None if end_type is None else end_type(2023, 1, 28)
+
+    result = list(cv.split(index, time_series=ts, start_dt=start, end_dt=end))
+    expected = list(
+        cv.split(
+            index,
+            time_series=time_series,
+            start_dt=start_dt if start is None else pd.Timestamp(start),
+            end_dt=end_dt if end is None else pd.Timestamp(end),
+        )
+    )
+
+    assert len(result) == len(expected) > 0
+    for result_arrays, expected_arrays in zip(result, expected, strict=True):
+        for result_array, expected_array in zip(result_arrays, expected_arrays, strict=True):
+            assert np.array_equal(result_array, expected_array)
+
+    assert cv.n_splits_of(time_series=ts, start_dt=start, end_dt=end) == len(expected)
+
+
+def test_n_splits_of_bounds_of_different_types(base_kwargs: CvKwargs) -> None:
+    """`n_splits_of` compares and splits bounds of different types without a time series."""
+    cv = TimeBasedSplit(**base_kwargs)
+    start, end = date(2023, 1, 1), datetime(2023, 1, 31)
+
+    assert cv.n_splits_of(start_dt=start, end_dt=end) == cv.n_splits_of(start_dt=start_dt, end_dt=end_dt) > 0
+    with pytest.raises(ValueError, match=r"`start_dt` must be before `end_dt`."):
+        cv.n_splits_of(start_dt=end, end_dt=start)
+
+
+def test_split_date_bound_timezone_aware(backend: Backend) -> None:
+    """A `date` bound is midnight in the timezone of the series, also when the other bound has another UTC offset."""
+    cv = TimeBasedSplit(frequency="months", train_size=3, forecast_horizon=1, window="expanding")
+    naive = pd.Series(pd.date_range("2023-01-01", "2023-07-01", freq="D"))
+    frame = nw.from_dict({"t": naive.to_numpy()}, backend=backend)
+    aware = frame.select(nw.col("t").dt.replace_time_zone("Europe/Rome"))["t"].to_native()
+
+    _, state = next(cv.split(naive, time_series=naive, start_dt=date(2023, 1, 2), return_splitstate=True))
+    assert state.train_start == pd.Timestamp(2023, 1, 2)
+
+    _, state = next(
+        cv.split(np.arange(len(naive)), time_series=aware, start_dt=date(2023, 1, 2), return_splitstate=True)
+    )
+    assert state.train_start == pd.Timestamp("2023-01-02", tz="Europe/Rome")
 
 
 # Tests for non-pandas backends: Polars and PyArrow

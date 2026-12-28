@@ -10,6 +10,7 @@ from dateutil.relativedelta import relativedelta
 from timebasedcv._typing import FrequencyUnit, ModeType, WindowType
 from timebasedcv.splitstate import SplitState
 from timebasedcv.utils._backends import (
+    align_bounds,
     check_same_library,
     filter_array,
     load_if_dask,
@@ -309,10 +310,10 @@ class _CoreTimeBasedSplit:
         time_end: date
 
         if (start_dt is not None) and (end_dt is not None):
-            if start_dt >= end_dt:
+            time_start, time_end = align_bounds(start_dt, end_dt)
+            if time_start >= time_end:
                 msg = "`start_dt` must be before `end_dt`."
                 raise ValueError(msg)
-            time_start, time_end = start_dt, end_dt
         elif time_series is not None:
             time_start, time_end = period_bounds(load_if_dask(wrap_time_series(time_series)), start_dt, end_dt)
         else:
