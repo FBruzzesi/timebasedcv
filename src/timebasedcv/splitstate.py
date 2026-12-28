@@ -16,25 +16,19 @@ if TYPE_CHECKING:  # pragma: no cover
 
 @dataclass(frozen=True, slots=True)
 class SplitState(Generic[DateTimeLike]):
-    """A `SplitState` represents the state of a split in terms of its four cut/split points.
+    """The four dates of a split: the start and the end of the train set and of the forecast set.
 
-    Namely these are start and end of training set, start and end of forecasting/test set.
-
-    The class ensures that the split is valid by checking that the attributes are of the correct type and are ordered
-    chronologically.
-
-    The class provides properties to calculate the length of the training set, forecast set, gap between them, and the
-    total length of the split.
+    The class checks the type and the order of the dates. Its properties give the length of each part of the split.
 
     Arguments:
-        train_start: The start of the training set.
-        train_end: The end of the training set.
-        forecast_start: The start of the forecast set.
-        forecast_end: The end of the forecast set.
+        train_start: The start of the train set (included).
+        train_end: The end of the train set (not included).
+        forecast_start: The start of the forecast set (included).
+        forecast_end: The end of the forecast set (not included).
 
     Raises:
-        TypeError: If any of the attributes is not of type `datetime`, `date` or `pd.Timestamp`.
-        ValueError: If the attributes are not ordered chronologically.
+        TypeError: If the dates do not all have the same type: `datetime`, `date` or `pd.Timestamp`.
+        ValueError: If the dates are not in chronological order.
     """
 
     train_start: DateTimeLike
@@ -43,9 +37,9 @@ class SplitState(Generic[DateTimeLike]):
     forecast_end: DateTimeLike
 
     def __post_init__(self: Self) -> None:
-        """Post init used to validate the `SplitState` instance attributes."""
+        """Validate the type and the order of the dates."""
         # Validate types
-        # Keep in the same order as `__slots__`. Not read with `getattr`, which returns `Any`.
+        # Keep the same order as `__slots__`. Do not use `getattr`, because it returns `Any`.
         _slots = self.__slots__
         _values = (self.train_start, self.train_end, self.forecast_start, self.forecast_end)
         _types = tuple(type(_value) for _value in _values)
@@ -75,42 +69,42 @@ class SplitState(Generic[DateTimeLike]):
 
     @property
     def train_length(self: Self) -> relativedelta:
-        """Returns the time between `train_start` and `train_end`.
+        """Return the time between `train_start` and `train_end`.
 
         Returns:
-            A `relativedelta` object representing the time between `train_start` and `train_end`.
+            The length of the train set, as a `relativedelta`.
         """
         return relativedelta(self.train_end, self.train_start)
 
     @property
     def forecast_length(self: Self) -> relativedelta:
-        """Returns the time between `forecast_start` and `forecast_end`.
+        """Return the time between `forecast_start` and `forecast_end`.
 
         Returns:
-            A `relativedelta` object representing the time between `forecast_start` and `forecast_end`.
+            The length of the forecast set, as a `relativedelta`.
         """
         return relativedelta(self.forecast_end, self.forecast_start)
 
     @property
     def gap_length(self: Self) -> relativedelta:
-        """Returns the time between `train_end` and `forecast_start`.
+        """Return the time between `train_end` and `forecast_start`.
 
         Returns:
-            A `relativedelta` object representing the time between `train_end` and `forecast_start`.
+            The length of the gap, as a `relativedelta`.
         """
         return relativedelta(self.forecast_start, self.train_end)
 
     @property
     def total_length(self: Self) -> relativedelta:
-        """Returns the time between `train_start` and `forecast_end`.
+        """Return the time between `train_start` and `forecast_end`.
 
         Returns:
-            A `relativedelta` object representing the time between `train_start` and `forecast_end`.
+            The length of the split, as a `relativedelta`.
         """
         return relativedelta(self.forecast_end, self.train_start)
 
     def __add__(self: Self, other: timedelta | relativedelta) -> Self:
-        """Adds `other` to each value of the state."""
+        """Add `other` to each date."""
         return replace(
             self,
             train_start=self.train_start + other,
@@ -120,7 +114,7 @@ class SplitState(Generic[DateTimeLike]):
         )
 
     def __sub__(self: Self, other: timedelta | relativedelta) -> Self:
-        """Subtracts other to each value of the state."""
+        """Subtract `other` from each date."""
         return replace(
             self,
             train_start=self.train_start - other,
