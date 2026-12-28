@@ -100,3 +100,50 @@ def test_cv_splitter_validates_shape_only_arrays() -> None:
 
     with pytest.raises(ValueError, match=err_msg_shape):
         TimeBasedCVSplitter._validate_split_args(size=SIZE, X=ShapeOnly())
+
+
+@pytest.mark.parametrize(
+    ("array", "context"),
+    [
+        ([0] * SIZE, does_not_raise()),
+        ([0] * (SIZE + 1), pytest.raises(ValueError, match=err_msg_shape)),
+        ([0] * (SIZE - 1), pytest.raises(ValueError, match=err_msg_shape)),
+        (None, does_not_raise()),
+        (np.array(0), pytest.raises(ValueError, match=err_msg_shape)),
+    ],
+)
+def test_cv_splitter_validates_length(array: object, context: AbstractContextManager[object]) -> None:
+    """Lists have no `shape`, so their `len()` is checked. Zero-dimensional arrays have no length at all."""
+    with context:
+        TimeBasedCVSplitter._validate_split_args(size=SIZE, X=array)
+
+
+def test_cv_splitter_prefers_shape_over_len() -> None:
+    """Scipy sparse matrices have a `shape` but raise on `len()`."""
+
+    class SparseLike:
+        shape = (SIZE, 2)
+
+        def __len__(self) -> int:
+            msg = "sparse matrix length is ambiguous"
+            raise TypeError(msg)
+
+    TimeBasedCVSplitter._validate_split_args(size=SIZE, X=SparseLike())
+
+
+def test_cv_splitter_repr(base_kwargs: CvKwargs, generate_test_data: GeneratedTestData) -> None:
+    """The repr shows the actual settings."""
+    start_dt, _, time_series, _, _ = generate_test_data
+    kwargs: CvKwargs = {**base_kwargs, "mode": "backward"}
+    result = repr(TimeBasedCVSplitter(time_series=time_series, start_dt=start_dt, **kwargs))
+
+    assert result.startswith("TimeBasedCVSplitter(")
+    assert f"train_size_ = {kwargs['train_size']}" in result
+    assert "mode_ = backward" in result
+    assert result.endswith(f", start_dt_ = {start_dt}, end_dt_ = None)")
+
+
+def test_cv_splitter_rejects_zero_dimensional_time_series(base_kwargs: CvKwargs) -> None:
+    """A zero-dimensional time series has no length."""
+    with pytest.raises(TypeError, match="unsized"):
+        TimeBasedCVSplitter(time_series=np.array("2023-01-01", dtype="datetime64[D]"), **base_kwargs)

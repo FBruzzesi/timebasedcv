@@ -203,19 +203,18 @@ class _CoreTimeBasedSplit:
         return self.__class__.__name__
 
     def __repr__(self: Self) -> str:
-        """Custom repr method."""
-        _attrs = (
+        """Show the class name and one setting per line."""
+        setting_names = (
             "frequency_",
             "train_size_",
             "forecast_horizon_",
             "gap_",
             "stride_",
             "window_",
+            "mode_",
         )
-        _values = tuple(getattr(self, _attr) for _attr in _attrs)
-        _new_line_tab = "\n    "
-
-        return f"{self.name_}(\n    {_new_line_tab.join(f'{s} = {v}' for s, v in zip(_attrs, _values, strict=True))}\n)"
+        settings = "".join(f"\n    {name} = {getattr(self, name)}" for name in setting_names)
+        return f"{self.name_}({settings}\n)"
 
     @property
     def train_delta(self: Self) -> relativedelta:
@@ -720,7 +719,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
                 yield train_forecast_arrays
 
 
-class ExpandingTimeSplit(TimeBasedSplit):  # pragma: no cover
+class ExpandingTimeSplit(TimeBasedSplit):
     """Alias for `TimeBasedSplit(..., window="expanding")`."""
 
     def __init__(
@@ -731,7 +730,7 @@ class ExpandingTimeSplit(TimeBasedSplit):  # pragma: no cover
         forecast_horizon: int,
         gap: int = 0,
         stride: int | None = None,
-        mode: ModeType,
+        mode: ModeType = "forward",
     ) -> None:
         super().__init__(
             frequency=frequency,
@@ -744,7 +743,7 @@ class ExpandingTimeSplit(TimeBasedSplit):  # pragma: no cover
         )
 
 
-class RollingTimeSplit(TimeBasedSplit):  # pragma: no cover
+class RollingTimeSplit(TimeBasedSplit):
     """Alias for `TimeBasedSplit(..., window="rolling")`."""
 
     def __init__(
@@ -755,7 +754,7 @@ class RollingTimeSplit(TimeBasedSplit):  # pragma: no cover
         forecast_horizon: int,
         gap: int = 0,
         stride: int | None = None,
-        mode: ModeType,
+        mode: ModeType = "forward",
     ) -> None:
         super().__init__(
             frequency=frequency,

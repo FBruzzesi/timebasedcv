@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sized
 from importlib.metadata import version
 from typing import TYPE_CHECKING
 
@@ -162,8 +163,13 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         self.start_dt_: date | None = start_dt
         self.end_dt_: date | None = end_dt
 
-        self.size_: int = wrap_time_series(time_series).shape[0]
+        self.size_: int = len(wrap_time_series(time_series))
         self.n_splits: int = self.splitter.n_splits_of(time_series=time_series, start_dt=start_dt, end_dt=end_dt)
+
+    # pyright infers `LiteralString` for the untyped scikit-learn method.
+    def __repr__(self: Self) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Show the splitter settings, which the scikit-learn `__repr__` prints as `None`."""
+        return f"{type(self).__name__}({self.splitter!r}, start_dt_ = {self.start_dt_}, end_dt_ = {self.end_dt_})"
 
     # `object` as scikit-learn passes whatever the user gave to `fit`.
     def split(
@@ -222,8 +228,16 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         size: int,
         **arrays: object,
     ) -> None:
-        """Check that the arguments of `split` and `get_n_splits` have length `size`, if they have a `shape`."""
+        """Check that every array with a `shape` or a length has length `size`."""
         for name, array in arrays.items():
-            if isinstance(array, HasShape) and array.shape[0] != size:
-                msg = f"Invalid shape: {name}.shape[0]={array.shape[0]} doesn't match time_series.shape[0]={size}"
+            # `shape` first, as scipy sparse matrices refuse `len()`.
+            if isinstance(array, HasShape):
+                length = array.shape[0] if array.shape else None
+            elif isinstance(array, Sized):
+                length = len(array)
+            else:
+                continue
+
+            if length != size:
+                msg = f"Invalid shape: {name} has length {length}, but time_series has length {size}"
                 raise ValueError(msg)
