@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, TypeGuard, TypeVar
 import narwhals.stable.v2 as nw
 from narwhals.dependencies import get_numpy, get_pandas, is_numpy_array, is_pandas_index
 
-from timebasedcv._typing import MaskIndexable, NarwhalsArray, TimeComparable
+from timebasedcv._typing import MaskIndexable, NarwhalsArray, PytzTimezone, TimeComparable
 
 if TYPE_CHECKING:
     import numpy as np
@@ -105,27 +105,24 @@ def to_boundary(value: object) -> date:
     raise TypeError(msg)
 
 
-def _to_midnight(value: date, other: date | None = None) -> date:
-    """Convert a plain `date` to midnight in the timezone of `other`, and return everything else unchanged."""
-    if type(value) is not date:
+def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
+    """Convert a plain `date` to midnight in the timezone of `timezone_of`, and return a `datetime` unchanged."""
+    if isinstance(value, datetime):
         return value
 
-    timezone = other.tzinfo if isinstance(other, datetime) else None
+    timezone = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
     midnight = datetime.combine(value, time.min)
-    # `pytz` timezones, used by pandas 2, have the wrong UTC offset when set as `tzinfo` directly.
-    localize: object = getattr(timezone, "localize", None)
-    return to_boundary(localize(midnight)) if callable(localize) else midnight.replace(tzinfo=timezone)
+    if isinstance(timezone, PytzTimezone):
+        return timezone.localize(midnight)
+    return midnight.replace(tzinfo=timezone)
 
 
 def align_bounds(start: date, end: date) -> tuple[date, date]:
-    """Convert `start` and `end` to the same type, as dates of different types cannot always be compared.
-
-    A plain `date` becomes midnight in the timezone of the other bound.
-    """
+    """Convert `start` and `end` to the same type: a plain `date` becomes midnight in the timezone of the other."""
     if type(start) is type(end):
         return start, end
 
-    start, end = _to_midnight(start, end), _to_midnight(end, start)
+    start, end = _to_datetime(start, timezone_of=end), _to_datetime(end, timezone_of=start)
     pd = get_pandas()
     if pd is not None and (isinstance(start, pd.Timestamp) or isinstance(end, pd.Timestamp)):
         return to_boundary(pd.Timestamp(start)), to_boundary(pd.Timestamp(end))
@@ -136,7 +133,7 @@ def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: da
     """Return the bounds of the period to split, inferring from `time_series` those that are not given."""
     start, end = align_bounds(to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max()))
     if isinstance(time_series, nw.Series) and time_series.dtype == nw.Datetime:
-        return _to_midnight(start), _to_midnight(end)
+        return _to_datetime(start), _to_datetime(end)
     return start, end
 
 

@@ -734,7 +734,7 @@ def test_split_bounds_of_different_types(
     start_type: type[date] | None,
     end_type: type[date] | None,
 ) -> None:
-    """The type of the bounds does not change the splits, whatever the type of the time series and the other bound."""
+    """The type of the bounds does not change the splits."""
     if series_name == "pandas-object" and {start_type, end_type} & {datetime, pd.Timestamp}:
         pytest.skip("Python does not compare the `date` objects in the series with a `datetime`.")
 
@@ -763,7 +763,7 @@ def test_split_bounds_of_different_types(
 
 
 def test_n_splits_of_bounds_of_different_types(base_kwargs: CvKwargs) -> None:
-    """`n_splits_of` compares and splits bounds of different types without a time series."""
+    """`n_splits_of` accepts bounds of different types without a time series."""
     cv = TimeBasedSplit(**base_kwargs)
     start, end = date(2023, 1, 1), datetime(2023, 1, 31)
 
