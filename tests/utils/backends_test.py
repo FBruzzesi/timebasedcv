@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
-import narwhals.stable.v1 as nw
+import narwhals.stable.v2 as nw
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -174,7 +176,7 @@ def test_period_mask_keeps_nanoseconds() -> None:
     start = pd.Timestamp("2023-01-01 00:00:00.000000001")
     values = np.array([start.value - 1, start.value, start.value + 1]).astype("datetime64[ns]")
 
-    assert np.array_equal(period_mask(values, start, pd.Timestamp(2023, 1, 2)), [False, True, True])
+    assert np.array_equal(np.asarray(period_mask(values, start, pd.Timestamp(2023, 1, 2))), [False, True, True])
 
 
 def test_period_mask_rejects_timezone_aware_bounds() -> None:
@@ -192,3 +194,28 @@ def test_wrappers_reject_unsupported_objects() -> None:
 
     with pytest.raises(TypeError, match="Cannot use an object of type `list` as time series"):
         wrap_time_series([1, 2, 3])
+
+
+def test_split_without_numpy() -> None:
+    """Tests that polars can be split when numpy is not installed. In a subprocess, as the tests import numpy."""
+    code = """
+import sys
+sys.modules["numpy"] = None  # Makes `import numpy` raise `ImportError`.
+
+from datetime import date
+import polars as pl
+from timebasedcv import TimeBasedSplit
+
+df = pl.DataFrame({"t": pl.date_range(date(2023, 1, 1), date(2023, 1, 10), eager=True), "a": range(10)})
+cv = TimeBasedSplit(frequency="days", train_size=4, forecast_horizon=2)
+splits = [[array["a"].to_list() for array in split] for split in cv.split(df, time_series=df["t"])]
+assert splits == [[[0, 1, 2, 3], [4, 5]], [[2, 3, 4, 5], [6, 7]], [[4, 5, 6, 7], [8, 9]]], splits
+
+try:
+    cv.n_splits_of(time_series=df["a"])
+except TypeError as error:
+    assert "Cannot infer a time boundary" in str(error)
+else:
+    raise AssertionError
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603

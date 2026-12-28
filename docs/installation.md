@@ -28,10 +28,14 @@ therefore it can be installed directly via pip, as well as from source using pip
 !!! info
     The minimum Python version supported is 3.10.
 
-* Since **v0.1.0**, the only two dependencies are [`numpy`](https://numpy.org/doc/stable/index.html){:target="_blank"}
-    and [`narwhals>=1.31.0`](https://narwhals-dev.github.io/narwhals/){:target="_blank"}.
+* The only two dependencies are [`narwhals>=2.0.0`](https://narwhals-dev.github.io/narwhals/){:target="_blank"}
+    and [`python-dateutil>=2.8.2`](https://dateutil.readthedocs.io/en/stable/){:target="_blank"}.
     **Narwhals** allows to have a compatibility layer between polars, pandas and other dataframe libraries.
     Therefore, as long as narwhals supports such dataframe object, we will as well.
 
-* Since **v0.2.0**, in order to use `TimeBasedCVSplitter`, [`scikit-learn>=0.19`](https://scikit-learn.org/stable/){:target="_blank"}
+* [`numpy>=1.21.3`](https://numpy.org/doc/stable/index.html){:target="_blank"} and
+    [`dask`](https://docs.dask.org/en/stable/array.html){:target="_blank"} arrays are supported, but neither library is
+    installed with the package.
+
+* Since **v0.2.0**, in order to use `TimeBasedCVSplitter`, [`scikit-learn>=1.0.2`](https://scikit-learn.org/stable/){:target="_blank"}
     is required, nevertheless it is not a direct dependency of the package.
