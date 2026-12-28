@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 from contextlib import nullcontext as does_not_raise
-from typing import TYPE_CHECKING, Any, TypeAlias
+from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 import narwhals.stable.v1 as nw
 import numpy as np
@@ -11,24 +12,38 @@ import polars as pl
 import pyarrow as pa
 import pytest
 
-from timebasedcv.utils._backends import BACKEND_TO_INDEXING_METHOD, default_indexing_method
+from timebasedcv.utils._backends import (
+    default_indexing_method,
+    index_array,
+    to_boundary,
+    wrap_array,
+    wrap_time_series,
+)
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-NativeArray: TypeAlias = np.ndarray | pd.Series | pd.DataFrame | pl.Series | pl.DataFrame | pa.Table | pa.ChunkedArray
-"""Native array-like objects exercised against the indexing methods."""
+    from numpy.typing import NDArray
 
-size = 10
-arr = np.arange(size)
+    from tests.conftest import Backend
+    from timebasedcv._typing import BoolMask, IntoArray, IntoTimeSeries, MaskIndexable, NarwhalsArray, TimeComparable
+
+SIZE = 10
+arr = np.arange(SIZE)
 valid_mask = arr % 2 == 0
-expected = np.array([v for v in range(size) if v % 2 == 0])
+expected = np.array([v for v in range(SIZE) if v % 2 == 0])
 
-invalid_mask = np.zeros(shape=size + 1).astype(bool)
+invalid_mask = np.zeros(shape=SIZE + 1).astype(bool)
+
+# `SIZE` values, so that it can share a frame with `arr`. Annotated because `np.arange` over `datetime` bounds infers
+# an unknown dtype.
+timestamps: NDArray[np.datetime64] = np.arange(
+    datetime(2023, 1, 1), datetime(2023, 1, 1) + timedelta(days=SIZE), timedelta(days=1)
+)
 
 
 @pytest.mark.parametrize(
-    ("arr", "mask", "expected", "context"),
+    ("array", "mask", "expected_", "context"),
     [
         (arr, valid_mask, expected, does_not_raise()),
         (
@@ -40,51 +55,161 @@ invalid_mask = np.zeros(shape=size + 1).astype(bool)
     ],
 )
 def test_default_indexing_method(
-    arr: np.ndarray,
-    mask: np.ndarray,
-    expected: np.ndarray,
-    context: AbstractContextManager[Any],
+    array: NDArray[np.int_],
+    mask: NDArray[np.bool_],
+    expected_: NDArray[np.int_],
+    context: AbstractContextManager[object],
 ) -> None:
     """Tests the default indexing method with a numpy array."""
     with context:
-        result = default_indexing_method(arr, mask)
-        assert np.array_equal(result, expected)
+        result = default_indexing_method(array, mask)
+        assert np.array_equal(result, expected_)
+
+
+def _as_mask(backend: Backend) -> nw.Series[Any]:
+    """`valid_mask` as a narwhals series, i.e. shaped the way `TimeBasedSplit.split` derives one."""
+    return nw.new_series("m", valid_mask, nw.Boolean(), backend=backend)
 
 
 @pytest.mark.parametrize(
-    ("arr", "mask", "expected"),
+    ("native", "mask", "expected_native"),
     [
-        (arr, valid_mask, expected),  # numpy array
-        (pd.Series(data=arr), valid_mask, expected),  # pandas series
+        # numpy is not narwhals-native, so both the array and its mask stay raw on this row.
+        (arr, valid_mask, expected),
+        (pd.Series(data=arr), _as_mask("pandas"), pd.Series(data=expected)),  # pandas series
         (
             pd.DataFrame(data={"a": arr, "b": arr}),
-            pd.Series(valid_mask),
+            _as_mask("pandas"),
             pd.DataFrame(data={"a": expected, "b": expected}),
         ),  # pandas dataframe
-        (pl.Series(values=arr), valid_mask, expected),  # polars series
+        (
+            pl.Series(values=arr),
+            _as_mask("polars"),
+            pl.Series(values=expected),
+        ),  # polars series
         (
             pl.DataFrame(data={"a": arr, "b": arr}),
-            pl.Series(values=valid_mask),
+            _as_mask("polars"),
             pl.DataFrame(data={"a": expected, "b": expected}),
         ),  # polars dataframe
         (
-            pa.table({"a": arr, "b": arr}),
-            pa.chunked_array([valid_mask]),
-            pa.table({"a": expected, "b": expected}),
+            # `.tolist()` rather than the raw ndarray: `pa.table` is not documented to accept numpy arrays as
+            # values, and `pa.array` is itself untyped in `pyarrow-stubs`.
+            pa.table({"a": arr.tolist(), "b": arr.tolist()}),
+            _as_mask("pyarrow"),
+            pa.table({"a": expected.tolist(), "b": expected.tolist()}),
         ),  # pyarrow table
     ],
 )
-def test_backend_to_indexing_method(arr: NativeArray, mask: NativeArray, expected: NativeArray) -> None:
-    """Tests the `BACKEND_TO_INDEXING_METHOD` dictionary with different backends."""
-    arr_nw = nw.from_native(arr, allow_series=True, eager_only=True, strict=False)
-    mask_nw = nw.from_native(mask, series_only=True, strict=False)
-    _type = str(type(arr_nw))
-    result = BACKEND_TO_INDEXING_METHOD[_type](arr_nw, mask_nw)
-    result_native = nw.to_native(result, strict=False)
-    expected_native = nw.to_native(
-        nw.from_native(expected, allow_series=True, eager_only=True, strict=False), strict=False
-    )
-    if isinstance(result_native, pa.Table):
-        assert result_native.equals(expected_native)
+def test_index_array_preserves_backend(
+    native: IntoArray,
+    mask: BoolMask,
+    expected_native: IntoArray,
+) -> None:
+    """Tests that `index_array` selects the right rows and hands back the original native type."""
+    result = index_array(wrap_array(native), mask)
+
+    assert type(result) is type(native), f"Expected {type(native)}, got {type(result)}"
+
+    if isinstance(result, pa.Table):
+        assert isinstance(expected_native, pa.Table)
+        assert result.equals(expected_native)
     else:
-        assert np.array_equal(result_native, expected_native)
+        assert np.array_equal(np.asarray(result), np.asarray(expected_native))
+
+
+@pytest.mark.parametrize(
+    ("native", "is_wrapped"),
+    [
+        (arr, False),  # numpy is passed through untouched
+        (pd.Series(data=arr), True),
+        (pd.DataFrame(data={"a": arr}), True),
+        (pl.Series(values=arr), True),
+        (pl.DataFrame(data={"a": arr}), True),
+        (pa.table({"a": arr.tolist()}), True),
+    ],
+)
+def test_wrap_array(native: IntoArray, is_wrapped: bool) -> None:  # noqa: FBT001
+    """Tests that `wrap_array` wraps what narwhals supports and passes everything else through."""
+    result = wrap_array(native)
+
+    assert isinstance(result, (nw.DataFrame, nw.Series)) is is_wrapped
+
+    if not is_wrapped:
+        assert result is native
+
+
+@pytest.mark.parametrize(
+    ("native", "is_wrapped"),
+    [
+        (arr, False),  # numpy is passed through untouched
+        (pd.Series(data=arr), True),
+        (pl.Series(values=arr), True),
+        (pa.chunked_array([arr.tolist()]), True),
+    ],
+)
+def test_wrap_time_series(native: IntoTimeSeries, is_wrapped: bool) -> None:  # noqa: FBT001
+    """Tests that `wrap_time_series` wraps what narwhals supports and passes everything else through."""
+    result: object = wrap_time_series(native)
+
+    assert isinstance(result, nw.Series) is is_wrapped
+
+    if not is_wrapped:
+        assert result is native
+
+
+def test_backends_satisfy_the_protocols() -> None:
+    """The wrappers check their result with `isinstance`, which only looks at member names.
+
+    These annotations check the signatures too, so a narwhals or numpy change that breaks one fails type checking.
+
+    `dask.array.Array` is absent as it does not conform statically: its `shape` is `tuple[int | float, ...]`, with NaN
+    for an unknown chunk size.
+    """
+    frame = nw.from_dict({"a": arr, "ts": timestamps}, backend="pandas")
+    nw_frame: NarwhalsArray = frame
+    nw_series: NarwhalsArray = frame["a"]
+    nw_timestamps: TimeComparable = frame["ts"]
+
+    # The passed-through arm.
+    np_array: MaskIndexable = arr
+    np_timestamps: TimeComparable = timestamps
+
+    assert isinstance(nw_frame.to_native(), pd.DataFrame)
+    assert isinstance(nw_series.to_native(), pd.Series)
+    assert nw_timestamps.shape == (len(timestamps),)
+    assert np_array.shape == (SIZE,)
+    assert np_timestamps.shape == (len(timestamps),)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        datetime(2023, 1, 1),
+        date(2023, 1, 1),
+        pd.Timestamp(2023, 1, 1),
+    ],
+)
+def test_to_boundary_passes_through_date_like(value: date) -> None:
+    """Tests that `to_boundary` returns date-like values untouched."""
+    assert to_boundary(value) is value
+
+
+@pytest.mark.parametrize("value", [np.datetime64("2023-01-01"), "2023-01-01", 1, None])
+def test_to_boundary_rejects_non_date_like(value: object) -> None:
+    """Tests that `to_boundary` rejects anything the split arithmetic cannot consume.
+
+    A `numpy`/`dask` time series yields `numpy.datetime64` from `.min()`, which cannot be compared against the array
+    itself at every resolution, so those backends require explicit `start_dt`/`end_dt`.
+    """
+    with pytest.raises(TypeError, match="Cannot infer a time boundary from a"):
+        to_boundary(value)
+
+
+def test_wrappers_reject_unsupported_objects() -> None:
+    """Tests that objects which cannot be split fail with a clear error."""
+    with pytest.raises(TypeError, match="Cannot split an object of type `list`"):
+        wrap_array([1, 2, 3])
+
+    with pytest.raises(TypeError, match="Cannot use an object of type `list` as time series"):
+        wrap_time_series([1, 2, 3])
