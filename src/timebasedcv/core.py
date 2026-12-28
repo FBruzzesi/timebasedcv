@@ -720,7 +720,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
                 yield train_forecast_arrays
 
 
-class ExpandingTimeSplit(TimeBasedSplit):  # pragma: no cover
+class ExpandingTimeSplit(TimeBasedSplit):
     """Alias for `TimeBasedSplit(..., window="expanding")`."""
 
     def __init__(
@@ -731,7 +731,7 @@ class ExpandingTimeSplit(TimeBasedSplit):  # pragma: no cover
         forecast_horizon: int,
         gap: int = 0,
         stride: int | None = None,
-        mode: ModeType,
+        mode: ModeType = "forward",
     ) -> None:
         super().__init__(
             frequency=frequency,
@@ -744,7 +744,7 @@ class ExpandingTimeSplit(TimeBasedSplit):  # pragma: no cover
         )
 
 
-class RollingTimeSplit(TimeBasedSplit):  # pragma: no cover
+class RollingTimeSplit(TimeBasedSplit):
     """Alias for `TimeBasedSplit(..., window="rolling")`."""
 
     def __init__(
@@ -755,7 +755,7 @@ class RollingTimeSplit(TimeBasedSplit):  # pragma: no cover
         forecast_horizon: int,
         gap: int = 0,
         stride: int | None = None,
-        mode: ModeType,
+        mode: ModeType = "forward",
     ) -> None:
         super().__init__(
             frequency=frequency,

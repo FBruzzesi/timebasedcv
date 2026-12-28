@@ -531,8 +531,9 @@ def test_split_expanding_nondecreasing_train_size() -> None:
 
 def test_expanding_time_split_smoke() -> None:
     """Smoke test for ExpandingTimeSplit convenience class."""
-    cv = ExpandingTimeSplit(frequency="days", train_size=5, forecast_horizon=3, gap=0, mode="forward")
+    cv = ExpandingTimeSplit(frequency="days", train_size=5, forecast_horizon=3, gap=0)
     assert cv.window_ == "expanding"
+    assert cv.mode_ == "forward"
 
     splits = list(cv._splits_from_period(date(2023, 1, 1), date(2023, 1, 15)))
     assert len(splits) > 0
@@ -543,8 +544,9 @@ def test_expanding_time_split_smoke() -> None:
 
 def test_rolling_time_split_smoke() -> None:
     """Smoke test for RollingTimeSplit convenience class."""
-    cv = RollingTimeSplit(frequency="days", train_size=5, forecast_horizon=3, gap=0, mode="forward")
+    cv = RollingTimeSplit(frequency="days", train_size=5, forecast_horizon=3, gap=0)
     assert cv.window_ == "rolling"
+    assert cv.mode_ == "forward"
 
     splits = list(cv._splits_from_period(date(2023, 1, 1), date(2023, 1, 15)))
     assert len(splits) > 0
