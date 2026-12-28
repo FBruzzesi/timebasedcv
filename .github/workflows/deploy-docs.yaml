@@ -14,7 +14,7 @@ on:
 
 permissions: {}
 
-# Allow a single concurrent deployment, without cancelling an in-flight one
+# Permit only one deployment at a time, and do not cancel a deployment that is in progress
 concurrency:
   group: github-pages
   cancel-in-progress: false
@@ -30,8 +30,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install uv
-        # Caching is deliberately off: this workflow publishes a runtime artifact,
-        # so a poisoned cache would be baked straight into the deployed site.
+        # The cache is off because this workflow publishes the site.
+        # An attacker who changes the cache could thus change the site.
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"

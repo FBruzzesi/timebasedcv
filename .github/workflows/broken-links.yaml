@@ -6,7 +6,7 @@ on:
     branches:
     - main
 
-permissions: {}  # no API access needed: the job only reads checked-out files
+permissions: {}  # The job only reads the files of the checkout, and does not use the API
 
 jobs:
 
