@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import pickle
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, TypeAlias
 
@@ -106,6 +108,15 @@ def test_splitstate_invalid(
     }
     with context:
         SplitState(**kwargs)
+
+
+def test_splitstate_pickle_and_copy() -> None:
+    """A `SplitState` can be sent to another process and copied, despite being frozen and slotted."""
+    split_state = SplitState(date(2023, 1, 1), date(2023, 1, 31), date(2023, 2, 1), date(2023, 2, 28))
+
+    assert pickle.loads(pickle.dumps(split_state)) == split_state  # noqa: S301
+    assert copy.copy(split_state) == split_state
+    assert copy.deepcopy(split_state) == split_state
 
 
 def test_splitstate_add() -> None:

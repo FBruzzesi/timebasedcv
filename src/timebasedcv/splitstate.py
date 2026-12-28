@@ -15,7 +15,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from typing_extensions import Self
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SplitState(Generic[DateTimeLike]):
     """A `SplitState` represents the state of a split in terms of its four cut/split points.
 
@@ -37,13 +37,6 @@ class SplitState(Generic[DateTimeLike]):
         TypeError: If any of the attributes is not of type `datetime`, `date` or `pd.Timestamp`.
         ValueError: If the attributes are not ordered chronologically.
     """
-
-    __slots__ = (  # noqa: RUF023
-        "train_start",
-        "train_end",
-        "forecast_start",
-        "forecast_end",
-    )
 
     train_start: DateTimeLike
     train_end: DateTimeLike
