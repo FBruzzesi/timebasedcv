@@ -104,9 +104,7 @@ df = (
                     "b": RNG.normal(size=_size - 1),
                 }
             )
-            for start, end, _size in zip(
-                dates[:-1], dates[1:], RNG.integers(2, 24, size - 1)
-            )
+            for start, end, _size in zip(dates[:-1], dates[1:], RNG.integers(2, 24, size - 1))
         ]
     )
     .reset_index(drop=True)
@@ -147,9 +145,7 @@ Now let's run split the data with the provided `TimeBasedSplit` instance:
 ```py title="Generate the splits"
 X, y, time_series = df.loc[:, ["a", "b"]], df["y"], df["time"]
 
-for X_train, X_forecast, y_train, y_forecast in tbs.split(
-    X, y, time_series=time_series
-):
+for X_train, X_forecast, y_train, y_forecast in tbs.split(X, y, time_series=time_series):
     print(f"Train: {X_train.shape}, Forecast: {X_forecast.shape}")
 ```
 

@@ -35,9 +35,7 @@ Well that is a lot of parameters! But in our opinion it is what is required to c
 ```python title="Create a TimeBasedSplit instance"
 from timebasedcv import TimeBasedSplit
 
-tbs = TimeBasedSplit(
-    frequency="days", train_size=10, forecast_horizon=5, gap=1, stride=3
-)
+tbs = TimeBasedSplit(frequency="days", train_size=10, forecast_horizon=5, gap=1, stride=3)
 ```
 
 Once an instance is created, it is possible to split a list of arrays using the `.split(...)` method,
@@ -72,9 +70,7 @@ df = (
                     "b": RNG.normal(size=_size - 1),
                 }
             )
-            for start, end, _size in zip(
-                dates[:-1], dates[1:], RNG.integers(2, 24, size - 1)
-            )
+            for start, end, _size in zip(dates[:-1], dates[1:], RNG.integers(2, 24, size - 1))
         ]
     )
     .reset_index(drop=True)
@@ -99,9 +95,7 @@ Now let's run split the data with the provided `TimeBasedSplit` instance:
 ```py title="Generate the splits"
 X, y, time_series = df.loc[:, ["a", "b"]], df["y"], df["time"]
 
-for X_train, X_forecast, y_train, y_forecast in tbs.split(
-    X, y, time_series=time_series
-):
+for X_train, X_forecast, y_train, y_forecast in tbs.split(X, y, time_series=time_series):
     print(f"Train: {X_train.shape}, Forecast: {X_forecast.shape}")
 ```
 
@@ -131,7 +125,6 @@ Let's visualize the splits (blue dots represent the train points, while the red 
         tbs.split(y / 25, time_series=time_series, return_splitstate=True),
         start=1,
     ):
-
         train, forecast = train_forecast
 
         train_start = split_state.train_start
@@ -225,13 +218,11 @@ Here is an example of a few different configuration values for the splitter:
     )
 
     for _row, config in enumerate(configs, start=1):
-
         tbs = TimeBasedSplit(**config)
 
         for _fold, (train_forecast, split_state) in enumerate(
             tbs.split(y / 25, time_series=time_series, return_splitstate=True), start=1
         ):
-
             train, forecast = train_forecast
 
             train_start = split_state.train_start
@@ -240,9 +231,7 @@ Here is an example of a few different configuration values for the splitter:
             forecast_end = split_state.forecast_end
 
             train_mask = time_series.between(train_start, train_end, inclusive="left")
-            forecast_mask = time_series.between(
-                forecast_start, forecast_end, inclusive="left"
-            )
+            forecast_mask = time_series.between(forecast_start, forecast_end, inclusive="left")
 
             fig.add_trace(
                 go.Scatter(
@@ -278,10 +267,7 @@ Here is an example of a few different configuration values for the splitter:
         },
         showlegend=False,
         height=750,
-        **{
-            f"yaxis{i}": {"autorange": "reversed", "title": "Fold"}
-            for i in range(1, len(configs) + 1)
-        },
+        **{f"yaxis{i}": {"autorange": "reversed", "title": "Fold"} for i in range(1, len(configs) + 1)},
     )
 
     fig.show()
@@ -351,9 +337,7 @@ PyArrow Tables as PyArrow Tables, and so on.
     y_pl = df_polars["y"]
     time_series_pl = df_polars["time"]
 
-    for X_train, X_forecast, y_train, y_forecast in tbs.split(
-        X_pl, y_pl, time_series=time_series_pl
-    ):
+    for X_train, X_forecast, y_train, y_forecast in tbs.split(X_pl, y_pl, time_series=time_series_pl):
         print(f"Train: {X_train.shape}, Forecast: {X_forecast.shape}")
         break
     ```
@@ -378,9 +362,7 @@ PyArrow Tables as PyArrow Tables, and so on.
     start = df["time"].min()
     end = df["time"].max()
 
-    for X_train, X_forecast in tbs.split(
-        table_pa, time_series=time_series_pa, start_dt=start, end_dt=end
-    ):
+    for X_train, X_forecast in tbs.split(table_pa, time_series=time_series_pa, start_dt=start, end_dt=end):
         print(
             f"Train: ({X_train.num_rows}, {X_train.num_columns}), Forecast: ({X_forecast.num_rows}, {X_forecast.num_columns})"
         )

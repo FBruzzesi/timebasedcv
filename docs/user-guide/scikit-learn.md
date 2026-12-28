@@ -61,9 +61,7 @@ df = (
                     "b": RNG.normal(size=_size - 1),
                 }
             )
-            for start, end, _size in zip(
-                dates[:-1], dates[1:], RNG.integers(2, 24, size - 1)
-            )
+            for start, end, _size in zip(dates[:-1], dates[1:], RNG.integers(2, 24, size - 1))
         ]
     )
     .reset_index(drop=True)

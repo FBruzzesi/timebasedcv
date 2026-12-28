@@ -25,9 +25,7 @@ Let's first create a dataset to show how these features work.
                         "b": RNG.normal(size=_size - 1),
                     }
                 )
-                for start, end, _size in zip(
-                    dates[:-1], dates[1:], RNG.integers(2, 24, size - 1)
-                )
+                for start, end, _size in zip(dates[:-1], dates[1:], RNG.integers(2, 24, size - 1))
             ]
         )
         .reset_index(drop=True)
@@ -91,7 +89,6 @@ current_week = None
 
 _splits_with_state = tbs.split(X, y, time_series=time_series, return_splitstate=True)
 for (X_train, X_forecast, y_train, y_forecast), split_state in _splits_with_state:
-
     split_week = split_state.train_start.strftime("%Y-W%W")
     if (current_week is None) or (split_week > current_week):
         model = clone(model).fit(X_train, y_train)
@@ -168,11 +165,9 @@ and [`ExpandingTimeSplit`](../api/timebasedcv.md#timebasedcv.core.ExpandingTimeS
     )
 
     for _row, window in enumerate(window_types, start=1):
-
         tbs = TimeBasedSplit(window=window, **base_config)
         _splits = tbs.split(y / 25, time_series=time_series, return_splitstate=True)
         for _fold, (train_forecast, split_state) in enumerate(_splits, start=1):
-
             train, forecast = train_forecast
 
             train_start = split_state.train_start
@@ -181,9 +176,7 @@ and [`ExpandingTimeSplit`](../api/timebasedcv.md#timebasedcv.core.ExpandingTimeS
             forecast_end = split_state.forecast_end
 
             train_mask = time_series.between(train_start, train_end, inclusive="left")
-            forecast_mask = time_series.between(
-                forecast_start, forecast_end, inclusive="left"
-            )
+            forecast_mask = time_series.between(forecast_start, forecast_end, inclusive="left")
             fig.add_trace(
                 go.Scatter(
                     x=time_series[train_mask],
@@ -211,10 +204,7 @@ and [`ExpandingTimeSplit`](../api/timebasedcv.md#timebasedcv.core.ExpandingTimeS
     fig.update_layout(
         showlegend=False,
         height=1000,
-        **{
-            f"yaxis{i}": {"autorange": "reversed", "title": "Fold"}
-            for i in range(1, len(window_types) + 1)
-        },
+        **{f"yaxis{i}": {"autorange": "reversed", "title": "Fold"} for i in range(1, len(window_types) + 1)},
     )
 
     fig.show()
@@ -271,11 +261,9 @@ Therefore we end up with a different number of total splits, and this would hold
     )
 
     for _row, mode in enumerate(mode_types, start=1):
-
         tbs = TimeBasedSplit(mode=mode, **base_config)
         _splits = tbs.split(y / 25, time_series=time_series, return_splitstate=True)
         for _fold, (train_forecast, split_state) in enumerate(_splits, start=1):
-
             train, forecast = train_forecast
 
             train_start = split_state.train_start
@@ -284,9 +272,7 @@ Therefore we end up with a different number of total splits, and this would hold
             forecast_end = split_state.forecast_end
 
             train_mask = time_series.between(train_start, train_end, inclusive="left")
-            forecast_mask = time_series.between(
-                forecast_start, forecast_end, inclusive="left"
-            )
+            forecast_mask = time_series.between(forecast_start, forecast_end, inclusive="left")
 
             fig.add_trace(
                 go.Scatter(
@@ -315,10 +301,7 @@ Therefore we end up with a different number of total splits, and this would hold
     fig.update_layout(
         showlegend=False,
         height=1000,
-        **{
-            f"yaxis{i}": {"autorange": "reversed", "title": "Fold"}
-            for i in range(1, len(mode_types) + 1)
-        },
+        **{f"yaxis{i}": {"autorange": "reversed", "title": "Fold"} for i in range(1, len(mode_types) + 1)},
     )
 
     fig.show()
@@ -374,7 +357,6 @@ Train: (126,), Forecast: (56,)
 
     splits = tbs.split(y / 25, time_series=time_series, return_splitstate=True)
     for _fold, (train_forecast, split_state) in islice(enumerate(splits, start=1), take_n):
-
         train, forecast = train_forecast
 
         train_start = split_state.train_start
@@ -408,10 +390,7 @@ Train: (126,), Forecast: (56,)
     fig.update_layout(
         showlegend=False,
         height=500,
-        **{
-            f"yaxis{i}": {"autorange": "reversed", "title": "Fold"}
-            for i in range(1, len(mode_types) + 1)
-        },
+        **{f"yaxis{i}": {"autorange": "reversed", "title": "Fold"} for i in range(1, len(mode_types) + 1)},
     )
 
     fig.show()
