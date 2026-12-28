@@ -29,7 +29,7 @@ ArrayConstructor: TypeAlias = "Callable[[NDArray[np.generic]], IntoArray]"
 
 
 class _RequiredCvKwargs(TypedDict):
-    """The constructor arguments every time-based split requires."""
+    """The arguments that all the time-based splitters need."""
 
     frequency: FrequencyUnit
     train_size: int
@@ -39,8 +39,8 @@ class _RequiredCvKwargs(TypedDict):
 class CvKwargs(_RequiredCvKwargs, total=False):
     """Constructor arguments for `_CoreTimeBasedSplit` and its subclasses.
 
-    Split across two classes rather than using `NotRequired`, which reports the wrong `__required_keys__` at runtime on
-    Python 3.10 under `from __future__ import annotations`.
+    There are two classes because `NotRequired` is not reliable here. In Python 3.10, with
+    `from __future__ import annotations`, it gives an incorrect `__required_keys__` at runtime.
     """
 
     gap: int
@@ -49,8 +49,8 @@ class CvKwargs(_RequiredCvKwargs, total=False):
     mode: ModeType
 
 
-# Declared so that `dask.array.from_array`, which carries no annotations, does not leak an unknown type into the
-# fixture. `dask` ships `py.typed` but leaves this function unannotated, hence the suppression.
+# `dask` has a `py.typed` file, but `dask.array.from_array` has no annotations. The annotation here prevents an unknown
+# type in the fixture.
 _ARRAY_CONSTRUCTORS: list[ArrayConstructor] = [
     np.asarray,
     da.from_array,  # pyright: ignore[reportUnknownMemberType]
@@ -76,12 +76,11 @@ _T = TypeVar("_T")
 
 
 def _param(request: pytest.FixtureRequest, values: Sequence[_T]) -> _T:
-    """Returns the parametrized value for `request`, typed as an element of `values`.
+    """Return the parameter of `request`, with the type of the elements of `values`.
 
-    `pytest.FixtureRequest.param` is `Any`, so a fixture body has to recover the element type somewhere. Looking the
-    value back up in the same sequence that was handed to `@pytest.fixture(params=...)` beats a `cast` per fixture on
-    two counts: the parameter list and the return annotation cannot drift apart, since one is derived from the other,
-    and the lookup actually checks at runtime that the value came from that list.
+    `pytest.FixtureRequest.param` is `Any`, so each fixture must find the type again. This function looks for the value
+    in the sequence that `@pytest.fixture(params=...)` uses. This is better than a `cast`, because the list and the type
+    always agree. It also checks at runtime that the value is in the list.
     """
     return values[values.index(request.param)]
 
@@ -96,37 +95,37 @@ _MODES: tuple[ModeType, ...] = ("forward", "backward")
 
 @pytest.fixture(params=_TRAIN_SIZES)
 def train_size(request: pytest.FixtureRequest) -> int:
-    """Fixture for setting the train_size parameter."""
+    """Return a value of `train_size`."""
     return _param(request, _TRAIN_SIZES)
 
 
 @pytest.fixture(params=_FORECAST_HORIZONS)
 def forecast_horizon(request: pytest.FixtureRequest) -> int:
-    """Fixture for setting the forecast_horizon parameter."""
+    """Return a value of `forecast_horizon`."""
     return _param(request, _FORECAST_HORIZONS)
 
 
 @pytest.fixture(params=_GAPS)
 def gap(request: pytest.FixtureRequest) -> int:
-    """Fixture for setting the gap parameter."""
+    """Return a value of `gap`."""
     return _param(request, _GAPS)
 
 
 @pytest.fixture(params=_STRIDES)
 def stride(request: pytest.FixtureRequest) -> int | None:
-    """Fixture for setting the stride parameter."""
+    """Return a value of `stride`."""
     return _param(request, _STRIDES)
 
 
 @pytest.fixture(params=_WINDOWS)
 def window(request: pytest.FixtureRequest) -> WindowType:
-    """Fixture that provides a parameterized window type for testing."""
+    """Return a value of `window`."""
     return _param(request, _WINDOWS)
 
 
 @pytest.fixture(params=_MODES)
 def mode(request: pytest.FixtureRequest) -> ModeType:
-    """Fixture for setting the mode parameter."""
+    """Return a value of `mode`."""
     return _param(request, _MODES)
 
 
@@ -139,7 +138,7 @@ def valid_kwargs(
     window: WindowType,
     mode: ModeType,
 ) -> CvKwargs:
-    """Valid combination of settings."""
+    """Return a valid combination of parameters."""
     return {
         "frequency": "days",
         "train_size": train_size,
@@ -153,10 +152,10 @@ def valid_kwargs(
 
 @pytest.fixture(scope="session")
 def generate_test_data() -> GeneratedTestData:
-    """Generate start and end time, time series, X, and y for testing purposes.
+    """Make the bounds, the time series, `X` and `y` for the tests.
 
     Returns:
-        tuple: A tuple containing the start datetime, end datetime, time series, X and y.
+        The start, the end, the time series, `X` and `y`.
     """
     start_dt, end_dt = datetime(2023, 1, 1), datetime(2023, 1, 31)
     time_series: NDArray[np.datetime64] = np.arange(start_dt, end_dt, timedelta(hours=1))
@@ -169,11 +168,11 @@ def generate_test_data() -> GeneratedTestData:
 
 @pytest.fixture(params=_BACKENDS)
 def backend(request: pytest.FixtureRequest) -> Backend:
-    """Fixture to return the name of an eager dataframe backend."""
+    """Return the name of a dataframe library."""
     return _param(request, _BACKENDS)
 
 
 @pytest.fixture(params=_ARRAY_CONSTRUCTORS)
 def array_constructor(request: pytest.FixtureRequest) -> ArrayConstructor:
-    """Fixture to return an array constructor."""
+    """Return a function that makes an array."""
     return _param(request, _ARRAY_CONSTRUCTORS)

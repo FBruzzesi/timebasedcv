@@ -36,8 +36,8 @@ arr = np.arange(SIZE)
 valid_mask = arr % 2 == 0
 expected = np.array([v for v in range(SIZE) if v % 2 == 0])
 
-# `SIZE` values, so that it can share a frame with `arr`. Annotated because `np.arange` over `datetime` bounds infers
-# an unknown dtype.
+# There are `SIZE` values, so this array and `arr` can be in one dataframe. The annotation is necessary, because the
+# type checkers do not find the dtype of `np.arange` with `datetime` bounds.
 timestamps: NDArray[np.datetime64] = np.arange(
     datetime(2023, 1, 1), datetime(2023, 1, 1) + timedelta(days=SIZE), timedelta(days=1)
 )
@@ -61,15 +61,15 @@ timestamps: NDArray[np.datetime64] = np.arange(
             pl.DataFrame(data={"a": expected, "b": expected}),
         ),  # polars dataframe
         (
-            # `.tolist()` rather than the raw ndarray: `pa.table` is not documented to accept numpy arrays as
-            # values, and `pa.array` is itself untyped in `pyarrow-stubs`.
+            # Use `.tolist()`, because the docs of `pa.table` do not say that it accepts numpy arrays as
+            # values. Also, `pa.array` has no types in `pyarrow-stubs`.
             pa.table({"a": arr.tolist(), "b": arr.tolist()}),
             pa.table({"a": expected.tolist(), "b": expected.tolist()}),
         ),  # pyarrow table
     ],
 )
 def test_filter_array_preserves_backend(native: IntoArray, expected_native: IntoArray) -> None:
-    """Tests that `filter_array` selects the right rows and hands back the original native type."""
+    """Tests that `filter_array` selects the correct rows and returns the original type."""
     result = filter_array(wrap_array(native), valid_mask)
 
     assert type(result) is type(native), f"Expected {type(native)}, got {type(result)}"
@@ -84,7 +84,7 @@ def test_filter_array_preserves_backend(native: IntoArray, expected_native: Into
 @pytest.mark.parametrize(
     ("native", "is_wrapped"),
     [
-        (arr, False),  # numpy is passed through untouched
+        (arr, False),  # numpy arrays do not change
         (pd.Series(data=arr), True),
         (pd.DataFrame(data={"a": arr}), True),
         (pl.Series(values=arr), True),
@@ -93,7 +93,7 @@ def test_filter_array_preserves_backend(native: IntoArray, expected_native: Into
     ],
 )
 def test_wrap_array(native: IntoArray, is_wrapped: bool) -> None:  # noqa: FBT001
-    """Tests that `wrap_array` wraps what narwhals supports and passes everything else through."""
+    """Tests that `wrap_array` wraps the types that narwhals supports, and does not change other types."""
     result = wrap_array(native)
 
     assert isinstance(result, (nw.DataFrame, nw.Series)) is is_wrapped
@@ -105,14 +105,14 @@ def test_wrap_array(native: IntoArray, is_wrapped: bool) -> None:  # noqa: FBT00
 @pytest.mark.parametrize(
     ("native", "is_wrapped"),
     [
-        (arr, False),  # numpy is passed through untouched
+        (arr, False),  # numpy arrays do not change
         (pd.Series(data=arr), True),
         (pl.Series(values=arr), True),
         (pa.chunked_array([arr.tolist()]), True),
     ],
 )
 def test_wrap_time_series(native: IntoTimeSeries, is_wrapped: bool) -> None:  # noqa: FBT001
-    """Tests that `wrap_time_series` wraps what narwhals supports and passes everything else through."""
+    """Tests that `wrap_time_series` wraps the types that narwhals supports, and does not change other types."""
     result: object = wrap_time_series(native)
 
     assert isinstance(result, nw.Series) is is_wrapped
@@ -122,19 +122,20 @@ def test_wrap_time_series(native: IntoTimeSeries, is_wrapped: bool) -> None:  # 
 
 
 def test_backends_satisfy_the_protocols() -> None:
-    """The wrappers check their result with `isinstance`, which only looks at member names.
+    """Check the signatures of the protocols with type checkers.
 
-    These annotations check the signatures too, so a narwhals or numpy change that breaks one fails type checking.
+    The wrappers use `isinstance`, which checks only the names of the members. With these annotations, the type checkers
+    fail if narwhals or numpy changes a signature.
 
-    `dask.array.Array` is absent as it does not conform statically: its `shape` is `tuple[int | float, ...]`, with NaN
-    for an unknown chunk size.
+    `dask.array.Array` is not here, because its types do not agree with the protocol. Its `shape` is
+    `tuple[int | float, ...]`, with NaN for an unknown chunk size.
     """
     frame = nw.from_dict({"a": arr, "ts": timestamps}, backend="pandas")
     nw_frame: NarwhalsArray = frame
     nw_series: NarwhalsArray = frame["a"]
     nw_timestamps: TimeComparable = frame["ts"]
 
-    # The passed-through arm.
+    # The type that the wrapper does not change.
     np_array: MaskIndexable = arr
     np_timestamps: TimeComparable = timestamps
 
@@ -154,25 +155,25 @@ def test_backends_satisfy_the_protocols() -> None:
     ],
 )
 def test_to_boundary_passes_through_date_like(value: date) -> None:
-    """Tests that `to_boundary` returns date-like values untouched."""
+    """Tests that `to_boundary` does not change dates."""
     assert to_boundary(value) is value
 
 
 @pytest.mark.parametrize("value", [np.datetime64("NaT", "ns"), pd.NaT, "2023-01-01", 1, None])
 def test_to_boundary_rejects_non_date_like(value: object) -> None:
-    """Tests that `to_boundary` rejects anything the split arithmetic cannot consume."""
+    """Tests that `to_boundary` rejects values that are not dates."""
     with pytest.raises(TypeError, match="Cannot infer a time boundary from a"):
         to_boundary(value)
 
 
 @pytest.mark.parametrize("unit", ["D", "s", "us", "ns"])
 def test_to_boundary_converts_datetime64(unit: str) -> None:
-    """Tests that a `numpy.datetime64` becomes a `datetime` at any resolution."""
+    """Tests that a `numpy.datetime64` becomes a `datetime`, for each time unit."""
     assert to_boundary(np.datetime64("2023-01-01").astype(f"datetime64[{unit}]")) == datetime(2023, 1, 1)
 
 
 def test_period_mask_keeps_nanoseconds() -> None:
-    """Tests that `pd.Timestamp` bounds are not truncated to microseconds."""
+    """Tests that `pd.Timestamp` bounds keep their nanoseconds."""
     start = pd.Timestamp("2023-01-01 00:00:00.000000001")
     values = np.array([start.value - 1, start.value, start.value + 1]).astype("datetime64[ns]")
 
@@ -180,7 +181,7 @@ def test_period_mask_keeps_nanoseconds() -> None:
 
 
 def test_period_mask_rejects_timezone_aware_bounds() -> None:
-    """Tests that timezone-aware bounds are not silently converted to UTC."""
+    """Tests that bounds with a time zone cause an error, and do not become UTC."""
     start = datetime(2023, 1, 1, tzinfo=timezone.utc)
 
     with pytest.raises(TypeError, match="timezone-aware"):
@@ -188,7 +189,7 @@ def test_period_mask_rejects_timezone_aware_bounds() -> None:
 
 
 def test_wrappers_reject_unsupported_objects() -> None:
-    """Tests that objects which cannot be split fail with a clear error."""
+    """Tests that objects that `split` does not support cause a clear error."""
     with pytest.raises(TypeError, match="Cannot split an object of type `list`"):
         wrap_array([1, 2, 3])
 
@@ -200,7 +201,7 @@ def test_wrappers_reject_unsupported_objects() -> None:
 
 
 def test_split_without_numpy() -> None:
-    """Tests that polars can be split when numpy is not installed. In a subprocess, as the tests import numpy."""
+    """Tests `split` with polars when numpy is not available. It uses a subprocess, because the tests import numpy."""
     code = """
 import sys
 sys.modules["numpy"] = None  # Makes `import numpy` raise `ImportError`.

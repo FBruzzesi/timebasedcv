@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from timebasedcv._typing import IntoArray, IntoTimeSeries, ModeType, WindowType
 
     def check_public_types(cv: TimeBasedSplit, frame: pl.DataFrame, series: pl.Series, ts: pd.Timestamp) -> None:
-        """Never executed: pins the types users get back, which the runtime `isinstance` checks below cannot see."""
+        """Check the types that users get. Only type checkers use this function, and the tests do not call it."""
         for split in cv.split(frame, series, time_series=series):
             assert_type(split, tuple[pl.DataFrame, pl.DataFrame, pl.Series, pl.Series])
         for arrays, state in cv.split(frame, time_series=series, return_splitstate=True):
@@ -51,7 +51,7 @@ subclass of `date`, so `date` already describes all three.
 
 RNG = np.random.default_rng(seed=42)
 
-# Define a fix set of valid arguments
+# A set of valid arguments
 start_dt = pd.Timestamp(2023, 1, 1)
 end_dt = pd.Timestamp(2023, 1, 31)
 
@@ -121,10 +121,10 @@ def test_core_init(
     arg_value: str | float | None,
     context: AbstractContextManager[object],
 ) -> None:
-    """Tests initialization of _CoreTimeBasedSplit with different input values."""
+    """Tests the constructor of _CoreTimeBasedSplit with different values."""
     with context:
-        # `dict[str, Any]` on purpose: half of the table above is deliberately the wrong type, which is what the
-        # runtime validation under test is for. A `CvKwargs` here would reject those rows statically.
+        # Use `dict[str, Any]`, because many values in the table have an incorrect type, and this test checks the
+        # runtime validation. With `CvKwargs`, the type checkers reject these values.
         kwargs: dict[str, Any] = {**base_kwargs, arg_name: arg_value}
         obj = _CoreTimeBasedSplit(**kwargs)
 
@@ -169,8 +169,8 @@ def test_core_init(
             (relativedelta(weeks=4), relativedelta(weeks=1), relativedelta(weeks=1), relativedelta(weeks=1)),
         ),
         (
-            # `relativedelta` has no `milliseconds` keyword, so the implementation converts to microseconds. Before
-            # that conversion existed, every `*_delta` property raised `TypeError` for this (documented) frequency.
+            # `relativedelta` has no `milliseconds` keyword, so the code converts the value to microseconds. Before
+            # this conversion, each `*_delta` property raised `TypeError` for this frequency.
             "milliseconds",
             250,
             500,
@@ -193,7 +193,7 @@ def test_core_properties(
     stride: int | None,
     expected_deltas: tuple[relativedelta, relativedelta, relativedelta, relativedelta],
 ) -> None:
-    """Tests the properties of _CoreTimeBasedSplit against explicit expected deltas."""
+    """Tests that the properties of _CoreTimeBasedSplit return the correct deltas."""
     cv = _CoreTimeBasedSplit(
         frequency=frequency,
         train_size=train_size,
@@ -210,11 +210,10 @@ def test_core_properties(
 
 
 def test_core_properties_every_frequency_is_usable() -> None:
-    """Every advertised `FrequencyUnit` must yield a `relativedelta` instead of raising.
+    """Each `FrequencyUnit` gives a `relativedelta`, and no error.
 
-    Regression test: `frequency="milliseconds"` is documented and passes validation, but `relativedelta` has no
-    `milliseconds` keyword, so every `*_delta` property used to raise `TypeError`. Driven off `get_args` so that a new
-    unit added to `FrequencyUnit` is covered automatically.
+    This is a regression test. `relativedelta` has no `milliseconds` keyword, so `frequency="milliseconds"` raised
+    `TypeError` in each `*_delta` property. The test uses `get_args`, and thus includes new units automatically.
     """
     assert set(_DELTA_FACTORIES) == set(get_args(FrequencyUnit))
 
@@ -251,20 +250,20 @@ def test_core_splits_from_period(
         n_splits = sum(1 for _ in cv._splits_from_period(time_start, time_end))
         assert n_splits == cv.n_splits_of(start_dt=time_start, end_dt=time_end)
 
-        # A `date` end includes the whole day, a `datetime` end only that moment.
+        # An end of type `date` includes all of the day. An end of type `datetime` includes only that moment.
         ts = pd.Series(pd.date_range(time_start, time_end, freq="D"))
         assert n_splits == cv.n_splits_of(time_series=ts if isinstance(time_start, datetime) else ts.dt.date)
 
 
 def test_core_splits_from_period_invalid(base_kwargs: CvKwargs) -> None:
-    """Tests the _CoreTimeBasedSplit._splits_from_period method invalid args."""
+    """Tests the _CoreTimeBasedSplit._splits_from_period method with invalid arguments."""
     with pytest.raises(ValueError, match=err_msg_no_time):  # noqa: PT012
         cv = _CoreTimeBasedSplit(**base_kwargs)
         cv.n_splits_of(start_dt=start_dt)
 
 
 def test_n_splits_of_single_bound(base_kwargs: CvKwargs) -> None:
-    """`n_splits_of` agrees with `split` when only one of the bounds is inferred."""
+    """`n_splits_of` agrees with `split` if you give only one bound."""
     cv = TimeBasedSplit(**base_kwargs)
     start, end = pd.Timestamp(2023, 1, 5), pd.Timestamp(2023, 1, 25)
 
@@ -278,7 +277,7 @@ def test_n_splits_of_single_bound(base_kwargs: CvKwargs) -> None:
 
 
 def test_core_n_splits_of_unordered_bounds(base_kwargs: CvKwargs) -> None:
-    """`n_splits_of` rejects a `start_dt` that is not before `end_dt` before generating any split."""
+    """`n_splits_of` rejects a `start_dt` that is not earlier than `end_dt`, and makes no splits."""
     cv = _CoreTimeBasedSplit(**base_kwargs)
 
     with pytest.raises(ValueError, match=r"`start_dt` must be before `end_dt`."):
@@ -289,7 +288,7 @@ def test_core_n_splits_of_unordered_bounds(base_kwargs: CvKwargs) -> None:
 
 
 class _InvalidSplitKwargs(TypedDict, total=False):
-    """Overrides applied to an otherwise-valid `split` call to make it invalid."""
+    """The arguments that make a valid `split` call invalid."""
 
     arrays: tuple[IntoArray, ...]
     time_series: IntoTimeSeries
@@ -300,10 +299,10 @@ class _InvalidSplitKwargs(TypedDict, total=False):
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"arrays": ()},  # empty arrays
-        {"arrays": (X, y[:-1])},  # arrays different shape
+        {"arrays": ()},  # No arrays
+        {"arrays": (X, y[:-1])},  # Arrays with different lengths
         {"time_series": time_series[:-1]},
-        # arrays shape different from time_series shape
+        # Arrays and time series with different lengths
         {"start_dt": pd.Timestamp(2023, 1, 1), "end_dt": pd.Timestamp(2023, 1, 1)},
     ],
 )
@@ -320,7 +319,7 @@ def test_timebasedcv_split_invalid(valid_kwargs: CvKwargs, kwargs: _InvalidSplit
 
 
 def test_timebasedcv_split_rejects_multidimensional_time_series(valid_kwargs: CvKwargs) -> None:
-    """A `time_series` with more than one dimension is rejected up front."""
+    """`split` rejects a `time_series` that has more than one dimension."""
     cv = TimeBasedSplit(**valid_kwargs)
     ts_2d = np.arange(size * 2).reshape(size, 2)
 
@@ -335,7 +334,7 @@ def test_timebasedcv_split_dataframes(
     generate_test_data: GeneratedTestData,
     return_splitstate: bool,  # noqa: FBT001
 ) -> None:
-    """Tests the TimeBasedSplit.split method on different dataframe constructors."""
+    """Tests the TimeBasedSplit.split method with different dataframe libraries."""
     cv = TimeBasedSplit(**valid_kwargs)
 
     start_dt_, end_dt_, time_series_, X_, y_ = generate_test_data
@@ -353,10 +352,10 @@ def test_timebasedcv_split_dataframes(
     target = frame["y"].to_native()
     timestamps = frame["ts"].to_native()
 
-    expected_len = 4  # two input arrays, each yielding a train and a forecast slice
+    expected_len = 4  # Two arrays, and each one has a train part and a forecast part
 
-    # Branch on the literal rather than forwarding the parametrized `bool`, so that the `return_splitstate` overloads
-    # narrow and the unpacking below is actually checked.
+    # Use a branch for each literal, and not the `bool` parameter. The type checkers then select the correct
+    # `return_splitstate` overload, and can check the code below.
     if return_splitstate:
         train_forecast, _ = next(
             cv.split(
@@ -378,11 +377,11 @@ def test_timebasedcv_split_dataframes(
     assert len(train_forecast) == expected_len
 
 
-# Golden / boundary-value tests
+# Tests of the exact dates
 
 
 def test_split_boundaries_forward_rolling() -> None:
-    """Asserts exact SplitState boundaries for forward rolling splits with known parameters."""
+    """Tests the exact dates of forward rolling splits."""
     expected_splits = 6
     cv = TimeBasedSplit(
         frequency="days", train_size=3, forecast_horizon=2, gap=1, stride=2, window="rolling", mode="forward"
@@ -409,7 +408,7 @@ def test_split_boundaries_forward_rolling() -> None:
 
 
 def test_split_boundaries_backward_rolling() -> None:
-    """Asserts exact SplitState boundaries for backward rolling splits with known parameters."""
+    """Tests the exact dates of backward rolling splits."""
     expected_splits = 5
     cv = TimeBasedSplit(
         frequency="days", train_size=3, forecast_horizon=2, gap=1, stride=2, window="rolling", mode="backward"
@@ -434,7 +433,7 @@ def test_split_boundaries_backward_rolling() -> None:
 
 
 def test_backward_rolling_months_from_month_end() -> None:
-    """Months of different lengths do not stop the generation of backward rolling splits early."""
+    """Months of different lengths do not stop the backward rolling splits too early."""
     expected_splits = 36
     cv = TimeBasedSplit(frequency="months", train_size=3, forecast_horizon=1, window="rolling", mode="backward")
     # The first forecast ends on April 30th, the day after the end of the period.
@@ -445,7 +444,7 @@ def test_backward_rolling_months_from_month_end() -> None:
 
 
 def test_split_boundaries_forward_expanding() -> None:
-    """Asserts exact SplitState boundaries for forward expanding splits with known parameters."""
+    """Tests the exact dates of forward expanding splits."""
     expected_splits = 6
     cv = TimeBasedSplit(
         frequency="days", train_size=3, forecast_horizon=2, gap=1, stride=2, window="expanding", mode="forward"
@@ -470,7 +469,7 @@ def test_split_boundaries_forward_expanding() -> None:
 
 
 def test_split_content_shapes_and_ordering() -> None:
-    """Verifies that split arrays have correct shapes and temporal ordering."""
+    """Tests that the arrays have the correct shape, and that train is earlier than forecast."""
     cv = TimeBasedSplit(
         frequency="days", train_size=5, forecast_horizon=3, gap=0, stride=3, window="rolling", mode="forward"
     )
@@ -492,7 +491,7 @@ def test_split_content_shapes_and_ordering() -> None:
 
 
 def test_split_rolling_constant_train_size() -> None:
-    """Verifies that rolling window produces constant-size train periods."""
+    """Tests that the train period of a rolling window has a constant length."""
     cv = TimeBasedSplit(
         frequency="days", train_size=5, forecast_horizon=3, gap=0, stride=3, window="rolling", mode="forward"
     )
@@ -510,7 +509,7 @@ def test_split_rolling_constant_train_size() -> None:
 
 
 def test_split_expanding_nondecreasing_train_size() -> None:
-    """Verifies that expanding window produces non-decreasing train periods."""
+    """Tests that the train period of an expanding window never becomes shorter."""
     cv = TimeBasedSplit(
         frequency="days", train_size=5, forecast_horizon=3, gap=0, stride=3, window="expanding", mode="forward"
     )
@@ -531,7 +530,7 @@ def test_split_expanding_nondecreasing_train_size() -> None:
 
 
 def test_expanding_time_split_smoke() -> None:
-    """Smoke test for ExpandingTimeSplit convenience class."""
+    """Smoke test for ExpandingTimeSplit."""
     cv = ExpandingTimeSplit(frequency="days", train_size=5, forecast_horizon=3, gap=0)
     assert cv.window_ == "expanding"
     assert cv.mode_ == "forward"
@@ -544,7 +543,7 @@ def test_expanding_time_split_smoke() -> None:
 
 
 def test_rolling_time_split_smoke() -> None:
-    """Smoke test for RollingTimeSplit convenience class."""
+    """Smoke test for RollingTimeSplit."""
     cv = RollingTimeSplit(frequency="days", train_size=5, forecast_horizon=3, gap=0)
     assert cv.window_ == "rolling"
     assert cv.mode_ == "forward"
@@ -563,7 +562,7 @@ def test_timebasedcv_split_arrays(
     generate_test_data: GeneratedTestData,
     return_splitstate: bool,  # noqa: FBT001
 ) -> None:
-    """Tests the TimeBasedSplit.split method on different array constructors."""
+    """Tests the TimeBasedSplit.split method with different array libraries."""
     cv = TimeBasedSplit(**valid_kwargs)
 
     start_dt_, end_dt_, time_series_, X_, y_ = generate_test_data
@@ -572,7 +571,7 @@ def test_timebasedcv_split_arrays(
     target = array_constructor(y_)
     timestamps = array_constructor(time_series_)
 
-    expected_len = 4  # two input arrays, each yielding a train and a forecast slice
+    expected_len = 4  # Two arrays, and each one has a train part and a forecast part
 
     if return_splitstate:
         train_forecast, _ = next(
@@ -603,7 +602,7 @@ def test_split_datetime64_arrays_match_pandas(
     unit: str,
     bounds_type: type[date] | None,
 ) -> None:
-    """A numpy or dask time series gives the same splits as pandas, at any resolution, with or without bounds."""
+    """Numpy, dask and pandas give the same splits, for each time unit, with bounds and without bounds."""
     cv = TimeBasedSplit(**base_kwargs)
     index = np.arange(size)
     dates = time_series.to_numpy().astype(f"datetime64[{unit}]")
@@ -625,14 +624,14 @@ def test_split_datetime64_arrays_match_pandas(
 def test_split_dataframes_with_arrays(
     array_constructor: ArrayConstructor, base_kwargs: CvKwargs, backend: Backend
 ) -> None:
-    """Numpy and dask arrays can be combined with one dataframe library, also when a date is missing."""
+    """You can use numpy or dask with one dataframe library, also if a date is missing."""
     cv = TimeBasedSplit(**base_kwargs)
     index = np.arange(size)
     dates = time_series.to_numpy().copy()
     dates[3] = np.datetime64("NaT", "ns")
     start, end = datetime(2023, 1, 1), datetime(2023, 1, 31)
 
-    # `tolist` so that the missing date is a null rather than a `NaT` value.
+    # With `tolist`, the missing date is a null and not a `NaT` value.
     frame = nw.from_dict({"i": index, "t": dates.astype("datetime64[us]").tolist()}, backend=backend)
     arrays = [array_constructor(index), frame.select("i").to_native(), frame["i"].to_native()]
     expected = list(cv.split(index, time_series=dates, start_dt=start, end_dt=end))
@@ -650,7 +649,7 @@ def test_split_dataframes_with_arrays(
 
 
 def test_split_rejects_different_dataframe_libraries(base_kwargs: CvKwargs) -> None:
-    """Mixing dataframe libraries is rejected, both between arrays and with the time series."""
+    """`split` rejects different dataframe libraries in the arrays, or in the arrays and the time series."""
     cv = TimeBasedSplit(**base_kwargs)
     frame_pl = pl.DataFrame({"a": np.arange(size)})
 
@@ -665,7 +664,7 @@ def test_split_rejects_different_dataframe_libraries(base_kwargs: CvKwargs) -> N
 
 
 def test_split_rejects_different_array_libraries(base_kwargs: CvKwargs) -> None:
-    """Mixing array libraries is rejected, both between arrays and with the time series."""
+    """`split` rejects different array libraries in the arrays, or in the arrays and the time series."""
     cv = TimeBasedSplit(**base_kwargs)
     array_np = np.arange(size)
     array_da = _ARRAY_CONSTRUCTORS[1](array_np)
@@ -678,11 +677,11 @@ def test_split_rejects_different_array_libraries(base_kwargs: CvKwargs) -> None:
 
 
 def test_split_loads_dask_time_series_once(base_kwargs: CvKwargs) -> None:
-    """A dask time series is computed once, and the arrays it splits have a known length."""
+    """Dask calculates the time series only one time, and the arrays that `split` returns have a known length."""
     from_array = _ARRAY_CONSTRUCTORS[1]
     cv = TimeBasedSplit(**base_kwargs)
 
-    # `dask` leaves `compute` partially annotated.
+    # The annotations of `compute` in `dask` are not complete.
     with patch.object(da.Array, "compute", autospec=True, side_effect=da.Array.compute) as compute:  # pyright: ignore[reportUnknownMemberType]
         splits = list(cv.split(from_array(np.arange(size)), X, time_series=from_array(time_series.to_numpy())))
 
@@ -691,7 +690,7 @@ def test_split_loads_dask_time_series_once(base_kwargs: CvKwargs) -> None:
 
 
 def test_split_datetime_index(base_kwargs: CvKwargs) -> None:
-    """A pandas index, naive or timezone-aware, is a valid time series for arrays and pandas dataframes."""
+    """A pandas index is a valid time series for arrays and pandas dataframes, with a time zone and without one."""
     cv = TimeBasedSplit(**base_kwargs)
     index = pd.DatetimeIndex(time_series)
     expected = len(list(cv.split(X, time_series=time_series)))
@@ -702,7 +701,7 @@ def test_split_datetime_index(base_kwargs: CvKwargs) -> None:
 
 
 def test_split_timezone_aware(base_kwargs: CvKwargs, backend: Backend) -> None:
-    """Timezone-aware series give the same splits as naive ones, with inferred or explicit bounds."""
+    """A time zone does not change the splits, with bounds and without bounds."""
     cv = TimeBasedSplit(**base_kwargs)
     index = np.arange(size)
     frame = nw.from_dict({"t": time_series.to_numpy()}, backend=backend)
@@ -743,7 +742,7 @@ def test_split_bounds_of_different_types(
     start_type: type[date] | None,
     end_type: type[date] | None,
 ) -> None:
-    """The type of the bounds does not change the splits, unless both the bounds and the series are dates."""
+    """The type of the bounds changes the splits only if the bounds and the series are all dates."""
     if series_name == "pandas-object" and {start_type, end_type} & {datetime, pd.Timestamp}:
         pytest.skip("Python does not compare the `date` objects in the series with a `datetime`.")
 
@@ -753,7 +752,7 @@ def test_split_bounds_of_different_types(
     start = None if start_type is None else start_type(2023, 1, 3)
     end = None if end_type is None else end_type(2023, 1, 28)
 
-    # A `date` end includes the whole day, a `datetime` end only that moment.
+    # An end of type `date` includes all of the day. An end of type `datetime` includes only that moment.
     is_date_series = series_name in {"pandas-object", "polars-date", "pyarrow-date"}
     is_date_period = is_date_series and not {start_type, end_type} & {datetime, pd.Timestamp}
     to_bound = pd.Timestamp.date if is_date_period else pd.Timestamp
@@ -789,7 +788,7 @@ def test_split_backward_includes_latest_row(window: WindowType, series_name: str
 
 @pytest.mark.parametrize("series_name", list(_TIME_SERIES))
 def test_split_forward_excludes_rows_after_end_dt(series_name: str) -> None:
-    """The last forward forecast stops at `end_dt`, while its `SplitState` describes the planned period."""
+    """The last forward forecast stops at `end_dt`, but its `SplitState` shows the full period."""
     ts, end = _TIME_SERIES[series_name], date(2023, 1, 23)
     kwargs: CvKwargs = {"frequency": "days", "train_size": 10, "forecast_horizon": 5}
 
@@ -804,7 +803,7 @@ def test_split_forward_excludes_rows_after_end_dt(series_name: str) -> None:
 
 @pytest.mark.parametrize("series_name", ["numpy", "pandas", "pandas-index", "polars", "pyarrow"])
 def test_split_date_end_is_midnight(mode: ModeType, series_name: str) -> None:
-    """With `date` bounds and a series of datetimes, the period ends at midnight, not at the end of the day."""
+    """With `date` bounds and a series of datetimes, the period ends at midnight and not at the end of the day."""
     hourly = pd.Series(pd.date_range("2023-01-01", "2023-01-31", freq="h"))
     series: dict[str, IntoTimeSeries] = {
         "numpy": hourly.to_numpy(),
@@ -822,7 +821,7 @@ def test_split_date_end_is_midnight(mode: ModeType, series_name: str) -> None:
 
 
 def test_split_ends_in_repeated_hour(mode: ModeType, backend: Backend) -> None:
-    """The latest row is included when the clock goes back and its wall clock time occurs twice."""
+    """The splits include the latest row, also if the clock goes back and its local time occurs two times."""
     utc = pd.Series(pd.date_range("2023-10-26 01:30", "2023-10-29 01:30", freq="30min"))
     frame = nw.from_dict({"t": utc.to_numpy()}, backend=backend)
     aware = frame.select(nw.col("t").dt.replace_time_zone("UTC").dt.convert_time_zone("Europe/Rome"))["t"].to_native()
@@ -844,7 +843,7 @@ def test_n_splits_of_bounds_of_different_types(base_kwargs: CvKwargs) -> None:
 
 
 def test_split_date_bound_timezone_aware(backend: Backend) -> None:
-    """A `date` bound is midnight in the timezone of the series, also when the other bound has another UTC offset."""
+    """A `date` bound is midnight in the time zone of the series, also if the other bound has a different UTC offset."""
     cv = TimeBasedSplit(frequency="months", train_size=3, forecast_horizon=1, window="expanding")
     naive = pd.Series(pd.date_range("2023-01-01", "2023-07-01", freq="D"))
     frame = nw.from_dict({"t": naive.to_numpy()}, backend=backend)
@@ -861,14 +860,14 @@ def test_split_date_bound_timezone_aware(backend: Backend) -> None:
 
 @pytest.mark.parametrize("tz", ["UTC", "Europe/Rome"])
 def test_split_two_date_bounds_timezone_aware(backend: Backend, tz: str) -> None:
-    """Two `date` bounds are midnight in the timezone of the series, also across a clock change."""
+    """Two `date` bounds are midnight in the time zone of the series, also if there is a clock change between them."""
     naive = pd.Series(pd.date_range("2023-03-01", "2023-05-01", freq="D"))
     index = np.arange(len(naive))
     frame = nw.from_dict({"t": naive.to_numpy()}, backend=backend)
     aware_nw = frame.select(nw.col("t").dt.replace_time_zone(tz))["t"]
     aware = aware_nw.to_native()
     start, end = date(2023, 3, 20), date(2023, 4, 10)
-    # Read from the series, as the length of a day depends on the type it yields.
+    # Get the value from the series, because its type changes the length of a day.
     aware_start, aware_end = aware_nw.filter(((naive == pd.Timestamp(start)) | (naive == pd.Timestamp(end))).tolist())
 
     cv = TimeBasedSplit(frequency="weeks", train_size=1, forecast_horizon=1)
@@ -885,7 +884,7 @@ def test_split_two_date_bounds_timezone_aware(backend: Backend, tz: str) -> None
 @pytest.mark.parametrize("series_name", [name for name in _TIME_SERIES if name != "pandas-object"])
 @pytest.mark.parametrize(("frequency", "half_day"), [("hours", 12), ("minutes", 720), ("microseconds", 43_200_000_000)])
 def test_date_bounds_sub_daily_frequency(series_name: str, frequency: FrequencyUnit, half_day: int) -> None:
-    """Two `date` bounds can be split in units shorter than a day, whatever the time series."""
+    """With two `date` bounds, you can use units shorter than a day for each type of time series."""
     ts, start, end = _TIME_SERIES[series_name], date(2023, 1, 3), date(2023, 1, 6)
     cv = TimeBasedSplit(frequency=frequency, train_size=3 * half_day, forecast_horizon=half_day)
 
@@ -911,14 +910,14 @@ def test_date_bounds_sub_daily_frequency(series_name: str, frequency: FrequencyU
 
 @pytest.mark.parametrize("bounds", [(date(2023, 1, 1), pd.NaT), (pd.NaT, date(2023, 1, 1)), (start_dt, pd.NaT)])
 def test_n_splits_of_rejects_missing_bounds(base_kwargs: CvKwargs, bounds: tuple[date, date]) -> None:
-    """A missing date is an error, not a period without splits."""
+    """A missing date is an error, and not a period without splits."""
     start, end = bounds
     with pytest.raises(TypeError, match="not `NaT`"):
         TimeBasedSplit(**base_kwargs).n_splits_of(start_dt=start, end_dt=end)
 
 
 def test_n_splits_of_does_not_load_dask_with_both_bounds(base_kwargs: CvKwargs) -> None:
-    """A dask time series is not computed when both bounds are given."""
+    """Dask does not calculate the time series if you give the two bounds."""
     dask_series = _ARRAY_CONSTRUCTORS[1](time_series.to_numpy())
     with patch.object(da.Array, "compute", autospec=True) as compute:
         assert TimeBasedSplit(**base_kwargs).n_splits_of(time_series=dask_series, start_dt=start_dt, end_dt=end_dt) > 0
@@ -932,7 +931,7 @@ _BASE_CV_KWARGS: CvKwargs = {"frequency": "days", "train_size": 5, "forecast_hor
 
 
 class _BackendTestData(TypedDict):
-    """The columns `_make_test_data` produces, typed so that the backend constructors below are checked."""
+    """The columns that `_make_test_data` returns, with types for the type checkers."""
 
     time: pd.DatetimeIndex
     x0: NDArray[np.float64]
@@ -941,7 +940,7 @@ class _BackendTestData(TypedDict):
 
 
 def _make_test_data() -> _BackendTestData:
-    """Shared helper for multi-backend tests."""
+    """Make the data for the tests with more than one library."""
     rng = np.random.default_rng(seed=99)
     dates = pd.date_range("2023-01-01", "2023-01-20", freq="D")
     n = len(dates)
@@ -954,7 +953,7 @@ def _make_test_data() -> _BackendTestData:
 
 
 def test_split_polars_preserves_types() -> None:
-    """Verifies that splitting Polars DataFrames/Series returns Polars types."""
+    """Tests that `split` returns Polars types for Polars data."""
     data = _make_test_data()
     df_pl = pl.DataFrame({"x0": data["x0"], "x1": data["x1"]})
     y_pl = pl.Series("y", data["y"])
@@ -977,10 +976,10 @@ def test_split_polars_preserves_types() -> None:
 
 
 def test_split_pyarrow_preserves_types() -> None:
-    """Verifies that splitting PyArrow tables returns PyArrow types."""
+    """Tests that `split` returns PyArrow types for PyArrow data."""
     data = _make_test_data()
-    # `.tolist()` rather than the raw arrays: `pyarrow-stubs` types `pa.table`'s dict values as `Sequence | Array`,
-    # which excludes `ndarray` and `DatetimeIndex` even though both work at runtime.
+    # Use `.tolist()`, because `pyarrow-stubs` accepts only `Sequence | Array` as values in `pa.table`. `ndarray` and
+    # `DatetimeIndex` are correct at runtime, but the type checkers reject them.
     table_pa = pa.table({"x0": data["x0"].tolist(), "x1": data["x1"].tolist()})
     ts_pa = pa.table({"time": data["time"].to_list()})["time"]
 
@@ -999,7 +998,7 @@ def test_split_pyarrow_preserves_types() -> None:
 
 
 def test_split_polars_series_only() -> None:
-    """Verifies that splitting a single Polars Series works correctly."""
+    """Tests `split` with only one Polars Series."""
     data = _make_test_data()
     y_pl = pl.Series("y", data["y"])
     ts_pl = pl.Series("time", data["time"])
@@ -1014,7 +1013,7 @@ def test_split_polars_series_only() -> None:
 
 
 def test_split_cross_backend_consistency() -> None:
-    """Verifies that splits from pandas, Polars, and PyArrow produce the same number of rows per fold."""
+    """Tests that pandas, Polars and PyArrow give the same number of rows in each split."""
     data = _make_test_data()
     cv = TimeBasedSplit(**_BASE_CV_KWARGS)
 
@@ -1029,8 +1028,8 @@ def test_split_cross_backend_consistency() -> None:
     y_pl = pl.Series("y", data["y"])
     ts_pl = pl.Series("time", data["time"])
 
-    # `.tolist()` rather than the raw arrays: `pyarrow-stubs` types `pa.table`'s dict values as `Sequence | Array`,
-    # which excludes `ndarray` and `DatetimeIndex` even though both work at runtime.
+    # Use `.tolist()`, because `pyarrow-stubs` accepts only `Sequence | Array` as values in `pa.table`. `ndarray` and
+    # `DatetimeIndex` are correct at runtime, but the type checkers reject them.
     table_pa = pa.table({"x0": data["x0"].tolist(), "x1": data["x1"].tolist()})
     ts_pa = pa.table({"time": data["time"].to_list()})["time"]
 
@@ -1049,7 +1048,7 @@ def test_split_cross_backend_consistency() -> None:
 
 
 def test_split_polars_with_return_splitstate() -> None:
-    """Verifies that return_splitstate works correctly with Polars."""
+    """Tests `return_splitstate` with Polars."""
     data = _make_test_data()
     y_pl = pl.Series("y", data["y"])
     ts_pl = pl.Series("time", data["time"])
