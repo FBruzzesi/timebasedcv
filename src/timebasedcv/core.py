@@ -16,6 +16,7 @@ from timebasedcv.utils._backends import (
     load_if_dask,
     period_bounds,
     period_mask,
+    to_boundary,
     wrap_array,
     wrap_time_series,
 )
@@ -309,15 +310,20 @@ class _CoreTimeBasedSplit:
         time_start: date
         time_end: date
 
-        if (start_dt is not None) and (end_dt is not None):
-            time_start, time_end = align_bounds(start_dt, end_dt)
-            if time_start >= time_end:
-                msg = "`start_dt` must be before `end_dt`."
-                raise ValueError(msg)
-        elif time_series is not None:
-            time_start, time_end = period_bounds(load_if_dask(wrap_time_series(time_series)), start_dt, end_dt)
+        has_both_bounds = (start_dt is not None) and (end_dt is not None)
+        if time_series is not None:
+            wrapped_time_series = wrap_time_series(time_series)
+            time_start, time_end = period_bounds(
+                wrapped_time_series if has_both_bounds else load_if_dask(wrapped_time_series), start_dt, end_dt
+            )
+        elif (start_dt is not None) and (end_dt is not None):
+            time_start, time_end = align_bounds(to_boundary(start_dt), to_boundary(end_dt))
         else:
             msg = "Either `time_series` or (`start_dt`, `end_dt`) pair must be provided."
+            raise ValueError(msg)
+
+        if has_both_bounds and time_start >= time_end:
+            msg = "`start_dt` must be before `end_dt`."
             raise ValueError(msg)
 
         return len(tuple(self._splits_from_period(time_start, time_end)))

@@ -788,6 +788,22 @@ def test_split_date_bound_timezone_aware(backend: Backend) -> None:
     assert state.train_start == pd.Timestamp("2023-01-02", tz="Europe/Rome")
 
 
+@pytest.mark.parametrize("bounds", [(date(2023, 1, 1), pd.NaT), (pd.NaT, date(2023, 1, 1)), (start_dt, pd.NaT)])
+def test_n_splits_of_rejects_missing_bounds(base_kwargs: CvKwargs, bounds: tuple[date, date]) -> None:
+    """A missing date is an error, not a period without splits."""
+    start, end = bounds
+    with pytest.raises(TypeError, match="not `NaT`"):
+        TimeBasedSplit(**base_kwargs).n_splits_of(start_dt=start, end_dt=end)
+
+
+def test_n_splits_of_does_not_load_dask_with_both_bounds(base_kwargs: CvKwargs) -> None:
+    """A dask time series is not computed when both bounds are given."""
+    dask_series = _ARRAY_CONSTRUCTORS[1](time_series.to_numpy())
+    with patch.object(da.Array, "compute", autospec=True) as compute:
+        assert TimeBasedSplit(**base_kwargs).n_splits_of(time_series=dask_series, start_dt=start_dt, end_dt=end_dt) > 0
+    compute.assert_not_called()
+
+
 # Tests for non-pandas backends: Polars and PyArrow
 
 
