@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import TYPE_CHECKING, TypeGuard, TypeVar
 
 import narwhals.stable.v2 as nw
-from narwhals.dependencies import get_numpy, is_numpy_array, is_pandas_index
+from narwhals.dependencies import get_numpy, get_pandas, is_numpy_array, is_pandas_index
 
-from timebasedcv._typing import MaskIndexable, NarwhalsArray, TimeComparable
+from timebasedcv._typing import MaskIndexable, NarwhalsArray, PytzTimezone, TimeComparable
 
 if TYPE_CHECKING:
     import numpy as np
@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from timebasedcv._typing import IntoArray, IntoTimeSeries, Mask
 
 __all__ = (
+    "align_bounds",
+    "bounds_to_datetime",
     "check_same_library",
     "filter_array",
     "load_if_dask",
@@ -104,9 +106,43 @@ def to_boundary(value: object) -> date:
     raise TypeError(msg)
 
 
+def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
+    """Convert a plain `date` to midnight in the timezone of `timezone_of`, and return a `datetime` unchanged."""
+    if isinstance(value, datetime):
+        return value
+
+    timezone = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
+    midnight = datetime.combine(value, time.min)
+    if isinstance(timezone, PytzTimezone):
+        return timezone.localize(midnight)
+    return midnight.replace(tzinfo=timezone)
+
+
+def align_bounds(start: date, end: date) -> tuple[date, date]:
+    """Convert `start` and `end` to the same type: a plain `date` becomes midnight in the timezone of the other."""
+    if type(start) is type(end):
+        return start, end
+
+    start, end = _to_datetime(start, timezone_of=end), _to_datetime(end, timezone_of=start)
+    pd = get_pandas()
+    if pd is not None and (isinstance(start, pd.Timestamp) or isinstance(end, pd.Timestamp)):
+        return to_boundary(pd.Timestamp(start)), to_boundary(pd.Timestamp(end))
+    return start, end
+
+
+def bounds_to_datetime(start: date, end: date) -> tuple[date, date]:
+    """Convert plain `date` bounds to midnight, and return `datetime` bounds unchanged."""
+    return _to_datetime(start), _to_datetime(end)
+
+
 def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: date | None) -> tuple[date, date]:
     """Return the bounds of the period to split, inferring from `time_series` those that are not given."""
-    return to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max())
+    start, end = align_bounds(to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max()))
+    if isinstance(time_series, nw.Series) and time_series.dtype == nw.Datetime and not isinstance(start, datetime):
+        # Only the series knows the timezone of two plain dates.
+        earliest = to_boundary(time_series.min())
+        return align_bounds(start, earliest)[0], align_bounds(end, earliest)[0]
+    return start, end
 
 
 def period_mask(time_series: TimeComparable, start: date, end: date) -> Mask:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, TypeVar, runtime_checkable
 
 if TYPE_CHECKING:
@@ -21,6 +21,7 @@ __all__ = (
     "MaskIndexable",
     "ModeType",
     "NarwhalsArray",
+    "PytzTimezone",
     "TimeComparable",
     "WindowType",
 )
@@ -131,3 +132,10 @@ class NarwhalsArray(Protocol):
     def filter(self, predicate: nw.Series[Any], /) -> Self: ...
 
     def to_native(self) -> IntoArray: ...
+
+
+@runtime_checkable
+class PytzTimezone(Protocol):
+    """A `pytz` timezone, as used by pandas 2. Setting it as `tzinfo` directly gives the wrong UTC offset."""
+
+    def localize(self, dt: datetime, /) -> datetime: ...
