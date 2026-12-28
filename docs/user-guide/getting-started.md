@@ -310,9 +310,9 @@ The `time_series` can hold dates or datetimes. A few cases are worth knowing abo
 
 !!! warning "Daylight saving time"
     When the period includes a clock change, results depend on the type of the bounds. With `pandas.Timestamp`, which is
-    what pandas and PyArrow series yield when the bounds are inferred, one day is always 24 hours. With
-    `datetime.datetime`, which is what polars yields, one day ends at the same wall clock time, so it can last 23 or 25
-    hours, and splits by hours or smaller units can be uneven.
+    what pandas series and nanosecond PyArrow series yield when the bounds are inferred, one day is always 24 hours.
+    With `datetime.datetime`, which is what polars and all other PyArrow series yield, one day ends at the same wall
+    clock time, so it can last 23 or 25 hours, and splits by hours or smaller units can be uneven.
 
     Convert the `time_series` to UTC to get the same splits for every type.
 
