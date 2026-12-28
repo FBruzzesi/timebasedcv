@@ -59,18 +59,6 @@ _BACKENDS: tuple[Backend, ...] = ("pandas", "polars", "pyarrow")
 
 
 @pytest.fixture
-def sample_list() -> list[int]:
-    """Returns a sample list."""
-    return [1, 2, 3, 4, 5]
-
-
-@pytest.fixture
-def sample_pairs() -> list[tuple[int, int]]:
-    """Returns a sample list of pairs."""
-    return [(1, 2), (2, 3), (3, 4), (4, 5)]
-
-
-@pytest.fixture
 def base_kwargs() -> CvKwargs:
     """Base set of values in the configuration."""
     return {

@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
-from operator import le as less_or_equal
+from itertools import pairwise
 from typing import TYPE_CHECKING, Generic
 
 from dateutil.relativedelta import relativedelta
 from narwhals.dependencies import get_pandas
 
 from timebasedcv._typing import DateTimeLike
-from timebasedcv.utils._funcs import pairwise, pairwise_comparison
 
 if TYPE_CHECKING:  # pragma: no cover
     from typing_extensions import Self
@@ -63,11 +62,11 @@ class SplitState(Generic[DateTimeLike]):
             raise TypeError(msg)
 
         # Validate order
-        _ordered = tuple(pairwise_comparison(_values, less_or_equal))
+        _ordered = tuple(a <= b for a, b in pairwise(_values))
 
         if not all(_ordered):
             _error_msg = "\n".join(
-                f"{s1}({v1}) is greater or equal to {s2}({v2})"
+                f"{s1}({v1}) is greater than {s2}({v2})"
                 for (s1, s2), (v1, v2), is_ordered in zip(pairwise(_slots), pairwise(_values), _ordered, strict=True)
                 if not is_ordered
             )
