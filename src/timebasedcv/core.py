@@ -2,6 +2,7 @@
 # The rule asks for an overload without `start_dt`, but the default of `DateTimeLike` already covers that case.
 from __future__ import annotations
 
+from datetime import date, datetime
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_args, overload
 
@@ -24,7 +25,6 @@ from timebasedcv.utils._backends import (
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Generator
-    from datetime import date
     from typing import Final
 
     from typing_extensions import Self
@@ -62,6 +62,16 @@ _SUB_DAILY_FREQUENCIES: Final[frozenset[FrequencyUnit]] = frozenset(
 _ArrayT1 = TypeVar("_ArrayT1", bound="IntoArray")
 _ArrayT2 = TypeVar("_ArrayT2", bound="IntoArray")
 _ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
+
+_DateT = TypeVar("_DateT", bound=date)
+
+
+def _to_exclusive_end(inclusive_end: _DateT) -> _DateT:
+    """Return the next day for a plain `date`, else the next microsecond."""
+    if isinstance(inclusive_end, datetime):
+        # Addition resets `fold`, which marks the second pass of a repeated hour.
+        return (inclusive_end + relativedelta(microseconds=1)).replace(fold=inclusive_end.fold)
+    return inclusive_end + relativedelta(days=1)
 
 
 class _CoreTimeBasedSplit:
@@ -238,8 +248,8 @@ class _CoreTimeBasedSplit:
         time series.
 
         Arguments:
-            time_start: The start of the time period.
-            time_end: The end of the time period.
+            time_start: The start of the time period (included).
+            time_end: The end of the time period (included).
 
         Returns:
             A generator of `SplitState` instances.
@@ -271,7 +281,7 @@ class _CoreTimeBasedSplit:
             gap_delta = -self.gap_delta
             stride_delta = -self.stride_delta
 
-            forecast_end = time_end
+            forecast_end = _to_exclusive_end(time_end)
             forecast_start = forecast_end + forecast_delta
             train_end = forecast_start + gap_delta
             train_start = train_end + train_delta if is_rolling_window else time_start
@@ -303,9 +313,9 @@ class _CoreTimeBasedSplit:
         Arguments:
             time_series: The series to infer the period from. Any eager series narwhals supports, or a `numpy`/`dask`
                 array of datetimes.
-            start_dt: The start date and time of the time series. If not provided, it will be inferred from
+            start_dt: The start date and time of the time series (included). If not provided, it will be inferred from
                 `time_series`.
-            end_dt: The end date and time of the time series. If not provided, it will be inferred from
+            end_dt: The end date and time of the time series (included). If not provided, it will be inferred from
                 `time_series`.
 
         Returns:
@@ -620,7 +630,8 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         (excluded). These masks are then used to index the arrays passed as arguments.
 
         The `start_dt` and `end_dt` arguments can be used to specify the start and end of the time period. If provided,
-        they are used in place of the `time_series.min()` and `time_series.max()` respectively.
+        they are used in place of the `time_series.min()` and `time_series.max()` respectively. Both ends are included.
+        Samples after `end_dt` are never selected, even if `forecast_end` of the split state is later.
 
         This is useful because the series does not necessarily starts from the first date and/or terminates in the last
         date of the time period of interest.
@@ -639,8 +650,8 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
                 required to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted,
                 as is a `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`,
                 elementwise comparison against a date-like scalar, and `&` between the resulting masks.
-            start_dt: The start of the time period. If provided, it is used in place of the `time_series.min()`.
-            end_dt: The end of the time period. If provided,it is used in place of the `time_series.max()`.
+            start_dt: The start of the time period (included). If provided, it is used in place of `time_series.min()`.
+            end_dt: The end of the time period (included). If provided, it is used in place of `time_series.max()`.
             return_splitstate: Whether to return the `SplitState` instance for each split.
 
                 - If True, the generator yields tuples of the form `(train_forecast_arrays, split_state)`, where
@@ -687,10 +698,15 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
         loaded_time_series = load_if_dask(wrapped_time_series)
         time_start, time_end = period_bounds(loaded_time_series, start_dt, end_dt)
+        if self.frequency_ in _SUB_DAILY_FREQUENCIES:  # `min` below needs the type the splits have.
+            time_start, time_end = bounds_to_datetime(time_start, time_end)
+        exclusive_end = _to_exclusive_end(time_end)
 
         for split in self._splits_from_period(time_start, time_end):
             train_mask = period_mask(loaded_time_series, split.train_start, split.train_end)
-            forecast_mask = period_mask(loaded_time_series, split.forecast_start, split.forecast_end)
+            forecast_mask = period_mask(
+                loaded_time_series, split.forecast_start, min(split.forecast_end, exclusive_end)
+            )
 
             train_forecast_arrays = tuple(
                 chain.from_iterable(

@@ -75,8 +75,8 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         window: The type of window to use, either "rolling" or "expanding".
         mode: Determines in which orders the splits are generated, either "forward" (start to end) or "backward"
             (end to start).
-        start_dt: The start of the time period. If provided, it is used in place of the `time_series.min()`.
-        end_dt: The end of the time period. If provided,it is used in place of the `time_series.max()`.
+        start_dt: The start of the time period (included). If provided, it is used in place of `time_series.min()`.
+        end_dt: The end of the time period (included). If provided, it is used in place of `time_series.max()`.
 
     Raises:
         ValueError:

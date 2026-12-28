@@ -56,6 +56,9 @@ def wrap_time_series(time_series: IntoTimeSeries) -> TimeComparable:
             "support `min`, `max` and comparisons."
         )
         raise TypeError(msg)
+    if isinstance(wrapped, nw.Series) and isinstance(wrapped.dtype, nw.Datetime) and wrapped.dtype.time_unit == "ms":
+        # Polars truncates the boundary to the unit of the series, which drops the microsecond of an exclusive end.
+        return wrapped.cast(nw.Datetime("us", wrapped.dtype.time_zone))
     return wrapped
 
 
@@ -138,11 +141,25 @@ def bounds_to_datetime(start: date, end: date) -> tuple[date, date]:
 def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: date | None) -> tuple[date, date]:
     """Return the bounds of the period to split, inferring from `time_series` those that are not given."""
     start, end = align_bounds(to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max()))
-    if isinstance(time_series, nw.Series) and time_series.dtype == nw.Datetime and not isinstance(start, datetime):
+    if isinstance(start, datetime):
+        return start, end
+    if isinstance(time_series, nw.Series):
+        if time_series.dtype != nw.Datetime:
+            return start, end
         # Only the series knows the timezone of two plain dates.
         earliest = to_boundary(time_series.min())
         return align_bounds(start, earliest)[0], align_bounds(end, earliest)[0]
-    return start, end
+    return bounds_to_datetime(start, end) if _has_datetime64_dtype(time_series) else (start, end)
+
+
+def _has_datetime64_dtype(time_series: TimeComparable) -> bool:
+    """Tell if an array or pandas index, not wrapped by narwhals, holds datetimes without timezone."""
+    # NOTE: What narwhals does not wrap is an array or a pandas index, both of which require numpy.
+    import numpy as np  # noqa: PLC0415
+
+    # Compared by type as timezone-aware pandas dtypes also have kind "M", and they do support aware bounds.
+    dtype: object = getattr(time_series, "dtype", None)
+    return isinstance(dtype, np.dtype) and dtype.kind == "M"
 
 
 def period_mask(time_series: TimeComparable, start: date, end: date) -> Mask:
@@ -154,13 +171,9 @@ def period_mask(time_series: TimeComparable, start: date, end: date) -> Mask:
     if isinstance(time_series, nw.Series):
         return ((time_series >= start) & (time_series < end)).fill_null(value=False)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
-    # NOTE: What narwhals does not wrap is an array or a pandas index, both of which require numpy.
     import numpy as np  # noqa: PLC0415
 
-    # Compared by type as timezone-aware pandas dtypes also have kind "M", and they do support aware bounds.
-    dtype: object = getattr(time_series, "dtype", None)
-    is_datetime64 = isinstance(dtype, np.dtype) and dtype.kind == "M"
-    lower, upper = (_to_datetime64(start), _to_datetime64(end)) if is_datetime64 else (start, end)
+    lower, upper = (_to_datetime64(start), _to_datetime64(end)) if _has_datetime64_dtype(time_series) else (start, end)
     return np.asarray((time_series >= lower) & (time_series < upper), dtype=np.bool_)
 
 

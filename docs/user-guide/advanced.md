@@ -336,7 +336,7 @@ for fold_number, (train, forecast) in islice(enumerate(splits, start=1), take_n)
 
 ```terminal
 Fold 1
-Train: (124,), Forecast: (65,)
+Train: (124,), Forecast: (66,)
 Fold 2
 Train: (146,), Forecast: (68,)
 Fold 3

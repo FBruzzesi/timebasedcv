@@ -249,7 +249,10 @@ def test_core_splits_from_period(
     with context:
         n_splits = sum(1 for _ in cv._splits_from_period(time_start, time_end))
         assert n_splits == cv.n_splits_of(start_dt=time_start, end_dt=time_end)
-        assert n_splits == cv.n_splits_of(time_series=pd.Series(pd.date_range(time_start, time_end, freq="D")))
+
+        # A `date` end includes the whole day, a `datetime` end only that moment.
+        ts = pd.Series(pd.date_range(time_start, time_end, freq="D"))
+        assert n_splits == cv.n_splits_of(time_series=ts if isinstance(time_start, datetime) else ts.dt.date)
 
 
 def test_core_splits_from_period_invalid(base_kwargs: CvKwargs) -> None:
@@ -415,11 +418,11 @@ def test_split_boundaries_backward_rolling() -> None:
     assert len(splits) == expected_splits
 
     expected = [
-        (date(2023, 1, 9), date(2023, 1, 12), date(2023, 1, 13), date(2023, 1, 15)),
-        (date(2023, 1, 7), date(2023, 1, 10), date(2023, 1, 11), date(2023, 1, 13)),
-        (date(2023, 1, 5), date(2023, 1, 8), date(2023, 1, 9), date(2023, 1, 11)),
-        (date(2023, 1, 3), date(2023, 1, 6), date(2023, 1, 7), date(2023, 1, 9)),
-        (date(2023, 1, 1), date(2023, 1, 4), date(2023, 1, 5), date(2023, 1, 7)),
+        (date(2023, 1, 10), date(2023, 1, 13), date(2023, 1, 14), date(2023, 1, 16)),
+        (date(2023, 1, 8), date(2023, 1, 11), date(2023, 1, 12), date(2023, 1, 14)),
+        (date(2023, 1, 6), date(2023, 1, 9), date(2023, 1, 10), date(2023, 1, 12)),
+        (date(2023, 1, 4), date(2023, 1, 7), date(2023, 1, 8), date(2023, 1, 10)),
+        (date(2023, 1, 2), date(2023, 1, 5), date(2023, 1, 6), date(2023, 1, 8)),
     ]
     it = zip(splits, expected, strict=True)
     for split, (train_start, train_end, forecast_start, forecast_end) in it:
@@ -433,7 +436,8 @@ def test_backward_rolling_months_from_month_end() -> None:
     """Months of different lengths do not stop the generation of backward rolling splits early."""
     expected_splits = 36
     cv = TimeBasedSplit(frequency="months", train_size=3, forecast_horizon=1, window="rolling", mode="backward")
-    splits = list(cv._splits_from_period(date(2020, 1, 1), date(2023, 4, 30)))
+    # The first forecast ends on April 30th, the day after the end of the period.
+    splits = list(cv._splits_from_period(date(2020, 1, 1), date(2023, 4, 29)))
 
     assert len(splits) == expected_splits
     assert splits[-1].train_start == date(2020, 1, 28)
@@ -719,8 +723,10 @@ _TIME_SERIES: dict[str, IntoTimeSeries] = {
     "pandas-index": pd.DatetimeIndex(time_series),
     "pandas-object": pd.Series(time_series.dt.date, dtype=object),
     "polars-datetime": pl.Series(time_series.tolist()),
+    "polars-datetime-ms": pl.Series(time_series.tolist(), dtype=pl.Datetime("ms")),
     "polars-date": pl.Series(time_series.dt.date.tolist()),
     "pyarrow": pa.chunked_array([time_series.tolist()]),
+    "pyarrow-date": pa.chunked_array([time_series.dt.date.tolist()]),
 }
 
 
@@ -734,7 +740,7 @@ def test_split_bounds_of_different_types(
     start_type: type[date] | None,
     end_type: type[date] | None,
 ) -> None:
-    """The type of the bounds does not change the splits."""
+    """The type of the bounds does not change the splits, unless both the bounds and the series are dates."""
     if series_name == "pandas-object" and {start_type, end_type} & {datetime, pd.Timestamp}:
         pytest.skip("Python does not compare the `date` objects in the series with a `datetime`.")
 
@@ -744,13 +750,18 @@ def test_split_bounds_of_different_types(
     start = None if start_type is None else start_type(2023, 1, 3)
     end = None if end_type is None else end_type(2023, 1, 28)
 
+    # A `date` end includes the whole day, a `datetime` end only that moment.
+    is_date_series = series_name in {"pandas-object", "polars-date", "pyarrow-date"}
+    is_date_period = is_date_series and not {start_type, end_type} & {datetime, pd.Timestamp}
+    to_bound = pd.Timestamp.date if is_date_period else pd.Timestamp
+
     result = list(cv.split(index, time_series=ts, start_dt=start, end_dt=end))
     expected = list(
         cv.split(
             index,
-            time_series=time_series,
-            start_dt=start_dt if start is None else pd.Timestamp(start),
-            end_dt=end_dt if end is None else pd.Timestamp(end),
+            time_series=_TIME_SERIES["pandas-object"] if is_date_period else time_series,
+            start_dt=to_bound(start_dt if start is None else pd.Timestamp(start)),
+            end_dt=to_bound(end_dt if end is None else pd.Timestamp(end)),
         )
     )
 
@@ -760,6 +771,63 @@ def test_split_bounds_of_different_types(
             assert np.array_equal(result_array, expected_array)
 
     assert cv.n_splits_of(time_series=ts, start_dt=start, end_dt=end) == len(expected)
+
+
+@pytest.mark.parametrize("series_name", list(_TIME_SERIES))
+def test_split_backward_includes_latest_row(window: WindowType, series_name: str) -> None:
+    """The first backward forecast ends with the latest row, and has `forecast_horizon` rows."""
+    cv = TimeBasedSplit(frequency="days", train_size=10, forecast_horizon=5, window=window, mode="backward")
+
+    train, forecast = next(cv.split(np.arange(size), time_series=_TIME_SERIES[series_name]))
+
+    assert forecast.tolist() == [26, 27, 28, 29, 30]
+    assert train.tolist() == list(range(16 if window == "rolling" else 0, 26))
+
+
+@pytest.mark.parametrize("series_name", list(_TIME_SERIES))
+def test_split_forward_excludes_rows_after_end_dt(series_name: str) -> None:
+    """The last forward forecast stops at `end_dt`, while its `SplitState` describes the planned period."""
+    ts, end = _TIME_SERIES[series_name], date(2023, 1, 23)
+    kwargs: CvKwargs = {"frequency": "days", "train_size": 10, "forecast_horizon": 5}
+
+    splits = list(TimeBasedSplit(**kwargs).split(np.arange(size), time_series=ts, end_dt=end, return_splitstate=True))
+    forecasts = [forecast.tolist() for (_, forecast), _ in splits]
+
+    assert forecasts == [[10, 11, 12, 13, 14], [15, 16, 17, 18, 19], [20, 21, 22]]
+    assert splits[-1][1].forecast_end.day == 26  # noqa: PLR2004
+    splitter = TimeBasedCVSplitter(time_series=ts, end_dt=end, **kwargs)
+    assert [forecast.tolist() for _, forecast in splitter.split()] == forecasts
+
+
+@pytest.mark.parametrize("series_name", ["numpy", "pandas", "pandas-index", "polars", "pyarrow"])
+def test_split_date_end_is_midnight(mode: ModeType, series_name: str) -> None:
+    """With `date` bounds and a series of datetimes, the period ends at midnight, not at the end of the day."""
+    hourly = pd.Series(pd.date_range("2023-01-01", "2023-01-31", freq="h"))
+    series: dict[str, IntoTimeSeries] = {
+        "numpy": hourly.to_numpy(),
+        "pandas": hourly,
+        "pandas-index": pd.DatetimeIndex(hourly),
+        "polars": pl.Series(hourly.tolist()),
+        "pyarrow": pa.chunked_array([hourly.tolist()]),
+    }
+    ts = series[series_name]
+    cv = TimeBasedSplit(frequency="days", train_size=10, forecast_horizon=5, mode=mode)
+
+    splits = cv.split(np.arange(len(hourly)), time_series=ts, start_dt=date(2023, 1, 1), end_dt=date(2023, 1, 23))
+
+    assert hourly[max(forecast.max() for _, forecast in splits)] == pd.Timestamp(2023, 1, 23)
+
+
+def test_split_ends_in_repeated_hour(mode: ModeType, backend: Backend) -> None:
+    """The latest row is included when the clock goes back and its wall clock time occurs twice."""
+    utc = pd.Series(pd.date_range("2023-10-26 01:30", "2023-10-29 01:30", freq="30min"))
+    frame = nw.from_dict({"t": utc.to_numpy()}, backend=backend)
+    aware = frame.select(nw.col("t").dt.replace_time_zone("UTC").dt.convert_time_zone("Europe/Rome"))["t"].to_native()
+    cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1, mode=mode)
+
+    splits = cv.split(np.arange(len(utc)), time_series=aware)
+
+    assert max(forecast.max() for _, forecast in splits if len(forecast)) == len(utc) - 1
 
 
 def test_n_splits_of_bounds_of_different_types(base_kwargs: CvKwargs) -> None:
