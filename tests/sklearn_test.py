@@ -109,10 +109,11 @@ def test_cv_splitter_validates_shape_only_arrays() -> None:
         ([0] * (SIZE + 1), pytest.raises(ValueError, match=err_msg_shape)),
         ([0] * (SIZE - 1), pytest.raises(ValueError, match=err_msg_shape)),
         (None, does_not_raise()),
+        (np.array(0), pytest.raises(ValueError, match=err_msg_shape)),
     ],
 )
 def test_cv_splitter_validates_length(array: object, context: AbstractContextManager[object]) -> None:
-    """Lists have no `shape`, so their `len()` is checked."""
+    """Lists have no `shape`, so their `len()` is checked. Zero-dimensional arrays have no length at all."""
     with context:
         TimeBasedCVSplitter._validate_split_args(size=SIZE, X=array)
 
@@ -140,3 +141,9 @@ def test_cv_splitter_repr(base_kwargs: CvKwargs, generate_test_data: GeneratedTe
     assert f"train_size_ = {kwargs['train_size']}" in result
     assert "mode_ = backward" in result
     assert result.endswith(f", start_dt_ = {start_dt}, end_dt_ = None)")
+
+
+def test_cv_splitter_rejects_zero_dimensional_time_series(base_kwargs: CvKwargs) -> None:
+    """A zero-dimensional time series has no length."""
+    with pytest.raises(TypeError, match="unsized"):
+        TimeBasedCVSplitter(time_series=np.array("2023-01-01", dtype="datetime64[D]"), **base_kwargs)

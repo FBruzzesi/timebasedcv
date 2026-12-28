@@ -163,7 +163,7 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         self.start_dt_: date | None = start_dt
         self.end_dt_: date | None = end_dt
 
-        self.size_: int = wrap_time_series(time_series).shape[0]
+        self.size_: int = len(wrap_time_series(time_series))
         self.n_splits: int = self.splitter.n_splits_of(time_series=time_series, start_dt=start_dt, end_dt=end_dt)
 
     # pyright infers `LiteralString` for the untyped scikit-learn method.
@@ -232,7 +232,7 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         for name, array in arrays.items():
             # `shape` first, as scipy sparse matrices refuse `len()`.
             if isinstance(array, HasShape):
-                length = array.shape[0]
+                length = array.shape[0] if array.shape else None
             elif isinstance(array, Sized):
                 length = len(array)
             else:

@@ -192,6 +192,9 @@ def test_wrappers_reject_unsupported_objects() -> None:
     with pytest.raises(TypeError, match="Cannot split an object of type `list`"):
         wrap_array([1, 2, 3])
 
+    with pytest.raises(TypeError, match="Cannot split an object of type `ndarray`"):
+        wrap_array(np.array(0))
+
     with pytest.raises(TypeError, match="Cannot use an object of type `list` as time series"):
         wrap_time_series([1, 2, 3])
 

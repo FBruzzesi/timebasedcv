@@ -37,7 +37,7 @@ def wrap_array(array: IntoArray) -> MaskIndexable:
         TypeError: If `array` is neither supported by narwhals nor indexable by a boolean mask.
     """
     wrapped = nw.from_native(array, eager_only=True, allow_series=True, pass_through=True)
-    if not isinstance(wrapped, MaskIndexable):
+    if not isinstance(wrapped, MaskIndexable) or not wrapped.shape:  # The shape of a zero-dimensional array is empty.
         msg = f"Cannot split an object of type `{type(array).__name__}`: it must have a `shape` and support indexing."
         raise TypeError(msg)
     return wrapped
