@@ -12,7 +12,6 @@ from timebasedcv._typing import DateTimeLike
 from timebasedcv.utils._funcs import pairwise, pairwise_comparison
 
 if TYPE_CHECKING:  # pragma: no cover
-    import pandas as pd
     from typing_extensions import Self
 
 
@@ -54,8 +53,9 @@ class SplitState(Generic[DateTimeLike]):
     def __post_init__(self: Self) -> None:
         """Post init used to validate the `SplitState` instance attributes."""
         # Validate types
+        # Read directly rather than via `getattr`, which would erase these to `Any`. Keep in step with `__slots__`.
         _slots = self.__slots__
-        _values = tuple(getattr(self, _attr) for _attr in _slots)
+        _values = (self.train_start, self.train_end, self.forecast_start, self.forecast_end)
         _types = tuple(type(_value) for _value in _values)
 
         pd = get_pandas()
@@ -117,18 +117,18 @@ class SplitState(Generic[DateTimeLike]):
         """
         return relativedelta(self.forecast_end, self.train_start)
 
-    def __add__(self: Self, other: timedelta | relativedelta | pd.Timedelta) -> SplitState:
+    def __add__(self: Self, other: timedelta | relativedelta) -> SplitState[DateTimeLike]:
         """Adds `other` to each value of the state."""
-        return SplitState(
+        return SplitState[DateTimeLike](
             train_start=self.train_start + other,
             train_end=self.train_end + other,
             forecast_start=self.forecast_start + other,
             forecast_end=self.forecast_end + other,
         )
 
-    def __sub__(self: Self, other: timedelta | relativedelta | pd.Timedelta) -> SplitState:
+    def __sub__(self: Self, other: timedelta | relativedelta) -> SplitState[DateTimeLike]:
         """Subtracts other to each value of the state."""
-        return SplitState(
+        return SplitState[DateTimeLike](
             train_start=self.train_start - other,
             train_end=self.train_end - other,
             forecast_start=self.forecast_start - other,
