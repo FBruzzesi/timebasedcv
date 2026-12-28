@@ -12,9 +12,11 @@ import pyarrow as pa
 import pytest
 from dateutil.relativedelta import relativedelta
 
+from tests.conftest import _ARRAY_CONSTRUCTORS
 from timebasedcv import ExpandingTimeSplit, RollingTimeSplit, TimeBasedSplit
 from timebasedcv._typing import FrequencyUnit
 from timebasedcv.core import _DELTA_FACTORIES, _CoreTimeBasedSplit
+from timebasedcv.sklearn import TimeBasedCVSplitter
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -617,11 +619,38 @@ def test_split_rejects_different_dataframe_libraries(base_kwargs: CvKwargs) -> N
     cv = TimeBasedSplit(**base_kwargs)
     frame_pl = pl.DataFrame({"a": np.arange(size)})
 
+    with pytest.raises(TypeError, match=r"must come from the same library. Got pandas, .*polars"):
+        next(cv.split(frame_pl, time_series=pd.DatetimeIndex(time_series)))
+
     with pytest.raises(TypeError, match=r"must come from the same library. Got .*pandas.*, .*polars"):
         next(cv.split(frame_pl, time_series=time_series))
 
     with pytest.raises(TypeError, match=r"must come from the same library. Got .*pandas.*, .*polars"):
         next(cv.split(X, frame_pl, time_series=time_series.to_numpy()))
+
+
+def test_split_rejects_different_array_libraries(base_kwargs: CvKwargs) -> None:
+    """Mixing array libraries is rejected, both between arrays and with the time series."""
+    cv = TimeBasedSplit(**base_kwargs)
+    array_np = np.arange(size)
+    array_da = _ARRAY_CONSTRUCTORS[1](array_np)
+
+    with pytest.raises(TypeError, match=r"All arrays must come from the same library. Got dask, numpy"):
+        next(cv.split(array_da, time_series=time_series.to_numpy()))
+
+    with pytest.raises(TypeError, match=r"All arrays must come from the same library. Got dask, numpy"):
+        next(cv.split(array_np, array_da, time_series=time_series))
+
+
+def test_split_datetime_index(base_kwargs: CvKwargs) -> None:
+    """A pandas index, naive or timezone-aware, is a valid time series for arrays and pandas dataframes."""
+    cv = TimeBasedSplit(**base_kwargs)
+    index = pd.DatetimeIndex(time_series)
+    expected = len(list(cv.split(X, time_series=time_series)))
+
+    for ts in (index, index.tz_localize("Europe/Rome")):
+        assert len(list(cv.split(X, y.to_numpy(), time_series=ts))) == expected > 0
+        assert len(list(TimeBasedCVSplitter(time_series=ts, **base_kwargs).split(X))) == expected
 
 
 def test_split_timezone_aware(base_kwargs: CvKwargs, backend: Backend) -> None:
