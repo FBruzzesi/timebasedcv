@@ -812,6 +812,33 @@ def test_split_two_date_bounds_timezone_aware(backend: Backend, tz: str) -> None
     ).get_n_splits() == len(result)
 
 
+@pytest.mark.parametrize("series_name", [name for name in _TIME_SERIES if name != "pandas-object"])
+@pytest.mark.parametrize(("frequency", "half_day"), [("hours", 12), ("minutes", 720), ("microseconds", 43_200_000_000)])
+def test_date_bounds_sub_daily_frequency(series_name: str, frequency: FrequencyUnit, half_day: int) -> None:
+    """Two `date` bounds can be split in units shorter than a day, whatever the time series."""
+    ts, start, end = _TIME_SERIES[series_name], date(2023, 1, 3), date(2023, 1, 6)
+    cv = TimeBasedSplit(frequency=frequency, train_size=3 * half_day, forecast_horizon=half_day)
+
+    splits = list(cv.split(np.arange(size), time_series=ts, start_dt=start, end_dt=end))
+
+    assert [[array.tolist() for array in arrays] for arrays in splits] == [
+        [[2, 3], []],
+        [[3], [4]],
+        [[3, 4], []],
+        [[4], [5]],
+    ]
+    assert cv.n_splits_of(start_dt=start, end_dt=end) == len(splits)
+    splitter = TimeBasedCVSplitter(
+        frequency=frequency,
+        train_size=3 * half_day,
+        forecast_horizon=half_day,
+        time_series=ts,
+        start_dt=start,
+        end_dt=end,
+    )
+    assert splitter.get_n_splits() == len(list(splitter.split())) == len(splits)
+
+
 @pytest.mark.parametrize("bounds", [(date(2023, 1, 1), pd.NaT), (pd.NaT, date(2023, 1, 1)), (start_dt, pd.NaT)])
 def test_n_splits_of_rejects_missing_bounds(base_kwargs: CvKwargs, bounds: tuple[date, date]) -> None:
     """A missing date is an error, not a period without splits."""

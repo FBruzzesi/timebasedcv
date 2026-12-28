@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "align_bounds",
+    "bounds_to_datetime",
     "check_same_library",
     "filter_array",
     "load_if_dask",
@@ -127,6 +128,11 @@ def align_bounds(start: date, end: date) -> tuple[date, date]:
     if pd is not None and (isinstance(start, pd.Timestamp) or isinstance(end, pd.Timestamp)):
         return to_boundary(pd.Timestamp(start)), to_boundary(pd.Timestamp(end))
     return start, end
+
+
+def bounds_to_datetime(start: date, end: date) -> tuple[date, date]:
+    """Convert plain `date` bounds to midnight, and return `datetime` bounds unchanged."""
+    return _to_datetime(start), _to_datetime(end)
 
 
 def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: date | None) -> tuple[date, date]:

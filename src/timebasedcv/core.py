@@ -11,6 +11,7 @@ from timebasedcv._typing import FrequencyUnit, ModeType, WindowType
 from timebasedcv.splitstate import SplitState
 from timebasedcv.utils._backends import (
     align_bounds,
+    bounds_to_datetime,
     check_same_library,
     filter_array,
     load_if_dask,
@@ -52,6 +53,10 @@ _DELTA_FACTORIES: Final[dict[FrequencyUnit, Callable[[int], relativedelta]]] = {
 
 Written out as type checkers cannot verify `relativedelta(**{frequency: value})`.
 """
+
+_SUB_DAILY_FREQUENCIES: Final[frozenset[FrequencyUnit]] = frozenset(
+    {"hours", "minutes", "seconds", "milliseconds", "microseconds"}
+)
 
 # One TypeVar per array, so that the type of each one is preserved.
 _ArrayT1 = TypeVar("_ArrayT1", bound="IntoArray")
@@ -224,9 +229,9 @@ class _CoreTimeBasedSplit:
 
     def _splits_from_period(
         self: Self,
-        time_start: DateTimeLike,
-        time_end: DateTimeLike,
-    ) -> Generator[SplitState[DateTimeLike], None, None]:
+        time_start: date,
+        time_end: date,
+    ) -> Generator[SplitState[date], None, None]:
         """Generate splits from `time_start` to `time_end` based on the parameters passed to the class instance.
 
         This is the core iteration that generates splits. It is used by the `split` method to generate splits from the
@@ -242,6 +247,10 @@ class _CoreTimeBasedSplit:
         if time_start >= time_end:
             msg = "`time_start` must be before `time_end`."
             raise ValueError(msg)
+
+        # Adding hours to a `date` returns a `datetime`, and a split cannot mix the two.
+        if self.frequency_ in _SUB_DAILY_FREQUENCIES:
+            time_start, time_end = bounds_to_datetime(time_start, time_end)
 
         is_rolling_window = self.window_ == "rolling"
 
