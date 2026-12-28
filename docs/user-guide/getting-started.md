@@ -305,8 +305,8 @@ for a_train, a_test, b_train, b_test, y_train, y_test in splits:
 
 !!! info
     Dataframes and series, including the `time_series`, must all come from the same library (pandas, polars or pyarrow),
-    otherwise a `TypeError` is raised. They can be combined with numpy and dask arrays, and each array is returned in its
-    original type.
+    and so must arrays (numpy or dask), otherwise a `TypeError` is raised. Dataframes can be combined with arrays: numpy
+    with pandas is fine, numpy with dask or pandas with polars is not. Each input is returned in its original type.
 
 ### Time series values
 
