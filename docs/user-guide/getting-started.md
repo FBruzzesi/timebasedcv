@@ -43,6 +43,8 @@ such method requires to pass a `time_series` as input to know how to split each 
 
 Optionally it is possible to provide the `start_dt` and the `end_dt` arguments: if that's to be the case, then these
 values are used in place of the `time_series.min()` and `time_series.max()` (respectively) to determine the period.
+Both ends are included, and samples after `end_dt` are never selected. If the series has times, a plain `date` means
+midnight: to include all of January 23rd, pass `datetime(2023, 1, 23, 23, 59, 59, 999999)` as `end_dt`.
 
 This is useful because the series does not necessarily starts from the first date and/or terminates in the last date of
 the time period of interest, and it could lead to skewed splits.
