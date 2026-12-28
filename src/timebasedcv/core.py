@@ -1,3 +1,5 @@
+# pyright: reportInvalidTypeVarUse=false
+# The rule asks for an overload without `start_dt`, but the default of `DateTimeLike` already covers that case.
 from __future__ import annotations
 
 from itertools import chain
@@ -7,7 +9,15 @@ from dateutil.relativedelta import relativedelta
 
 from timebasedcv._typing import FrequencyUnit, ModeType, WindowType
 from timebasedcv.splitstate import SplitState
-from timebasedcv.utils._backends import index_array, to_boundary, wrap_array, wrap_time_series
+from timebasedcv.utils._backends import (
+    check_same_library,
+    filter_array,
+    load_if_dask,
+    period_bounds,
+    period_mask,
+    wrap_array,
+    wrap_time_series,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Generator
@@ -38,16 +48,13 @@ _DELTA_FACTORIES: Final[dict[FrequencyUnit, Callable[[int], relativedelta]]] = {
 }
 """Maps each `FrequencyUnit` to a factory building the corresponding `relativedelta`.
 
-A dispatch table rather than `relativedelta(**{frequency: value})`: no type checker can map a `Literal`-keyed dict onto
-`relativedelta`'s explicit keyword parameters, so that form silently bound against the positional `dt1`/`dt2`
-parameters and needed a suppression at every call site.
+Written out as type checkers cannot verify `relativedelta(**{frequency: value})`.
 """
 
-# Each array is a separate TypeVar so that heterogeneous inputs (e.g. a DataFrame and a Series) are each preserved.
-# A single TypeVar over `*arrays` would force every argument to the same type, which the API never required.
-_A1 = TypeVar("_A1", bound="IntoArray")
-_A2 = TypeVar("_A2", bound="IntoArray")
-_A3 = TypeVar("_A3", bound="IntoArray")
+# One TypeVar per array, so that the type of each one is preserved.
+_ArrayT1 = TypeVar("_ArrayT1", bound="IntoArray")
+_ArrayT2 = TypeVar("_ArrayT2", bound="IntoArray")
+_ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
 
 
 class _CoreTimeBasedSplit:
@@ -104,8 +111,7 @@ class _CoreTimeBasedSplit:
         ```
     """
 
-    # Declared explicitly: inferring these from the assignments in `__init__` makes pyright widen the `Literal` unions
-    # to `str`, which then fails to index `_DELTA_FACTORIES`.
+    # Declared as pyright would otherwise infer `str` for the `Literal` unions.
     frequency_: FrequencyUnit
     train_size_: int
     forecast_horizon_: int
@@ -153,13 +159,11 @@ class _CoreTimeBasedSplit:
             raise ValueError(msg)
 
         # Validate positive integer arguments
-        # Read directly rather than via `getattr`, which would erase these to `Any`. Keep in step with `_slot_names`.
+        # Keep in the same order as `_slot_names`. Not read with `getattr`, which returns `Any`.
         _slot_names = ("train_size_", "forecast_horizon_", "gap_", "stride_")
         _values = (self.train_size_, self.forecast_horizon_, self.gap_, self.stride_)
         _lower_bounds = (1, 1, 0, 1)
 
-        # The annotations promise `int`, but nothing stops an untyped caller passing something else, which is exactly
-        # what this check is for.
         _types = tuple(type(v) for v in _values)
 
         if not all(t is int for t in _types):
@@ -295,8 +299,6 @@ class _CoreTimeBasedSplit:
                 - If both `start_dt` and `end_dt` are provided and `start_dt` is greater than or equal to `end_dt`.
                 - If neither `time_series` nor (`start_dt`, `end_dt`) pair is provided.
         """
-        # Declared as `date`, the upper bound of `DateTimeLike`, so that the explicit-bounds and
-        # inferred-bounds branches below agree on a type.
         time_start: date
         time_end: date
 
@@ -306,11 +308,7 @@ class _CoreTimeBasedSplit:
                 raise ValueError(msg)
             time_start, time_end = start_dt, end_dt
         elif time_series is not None:
-            # Wrapped in narwhals rather than calling `.min()`/`.max()` on the native object: `pyarrow.ChunkedArray`
-            # has no such methods, so the native path only ever worked for numpy/pandas/polars.
-            time_series_ = wrap_time_series(time_series)
-            time_start = to_boundary(time_series_.min())
-            time_end = to_boundary(time_series_.max())
+            time_start, time_end = period_bounds(load_if_dask(wrap_time_series(time_series)), start_dt, end_dt)
         else:
             msg = "Either `time_series` or (`start_dt`, `end_dt`) pair must be provided."
             raise ValueError(msg)
@@ -466,86 +464,90 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         ```
     """
 
-    # One train/forecast pair is yielded per input array, in order. Arities 1 to 3 are spelled out so that each
-    # array's type is preserved individually; past that the flat tuple degrades to `Any`, which is the most a
-    # variadic signature can express.
+    # The types of up to 3 arrays are preserved. A variadic signature cannot express more.
     @overload
     def split(
         self: Self,
-        array: _A1,
+        array: _ArrayT1,
         /,
         *,
         time_series: IntoTimeSeries,
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[False] = ...,
-    ) -> Generator[tuple[_A1, _A1], None, None]: ...  # pragma: no cover
+    ) -> Generator[tuple[_ArrayT1, _ArrayT1], None, None]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        array: _A1,
+        array: _ArrayT1,
         /,
         *,
         time_series: IntoTimeSeries,
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[True],
-    ) -> Generator[tuple[tuple[_A1, _A1], SplitState[date]], None, None]: ...  # pragma: no cover
+    ) -> Generator[tuple[tuple[_ArrayT1, _ArrayT1], SplitState[DateTimeLike]], None, None]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        array: _A1,
-        array2: _A2,
+        array: _ArrayT1,
+        array2: _ArrayT2,
         /,
         *,
         time_series: IntoTimeSeries,
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[False] = ...,
-    ) -> Generator[tuple[_A1, _A1, _A2, _A2], None, None]: ...  # pragma: no cover
+    ) -> Generator[tuple[_ArrayT1, _ArrayT1, _ArrayT2, _ArrayT2], None, None]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        array: _A1,
-        array2: _A2,
+        array: _ArrayT1,
+        array2: _ArrayT2,
         /,
         *,
         time_series: IntoTimeSeries,
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[True],
-    ) -> Generator[tuple[tuple[_A1, _A1, _A2, _A2], SplitState[date]], None, None]: ...  # pragma: no cover
+    ) -> Generator[
+        tuple[tuple[_ArrayT1, _ArrayT1, _ArrayT2, _ArrayT2], SplitState[DateTimeLike]], None, None
+    ]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        array: _A1,
-        array2: _A2,
-        array3: _A3,
+        array: _ArrayT1,
+        array2: _ArrayT2,
+        array3: _ArrayT3,
         /,
         *,
         time_series: IntoTimeSeries,
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[False] = ...,
-    ) -> Generator[tuple[_A1, _A1, _A2, _A2, _A3, _A3], None, None]: ...  # pragma: no cover
+    ) -> Generator[
+        tuple[_ArrayT1, _ArrayT1, _ArrayT2, _ArrayT2, _ArrayT3, _ArrayT3], None, None
+    ]: ...  # pragma: no cover
 
     @overload
     def split(
         self: Self,
-        array: _A1,
-        array2: _A2,
-        array3: _A3,
+        array: _ArrayT1,
+        array2: _ArrayT2,
+        array3: _ArrayT3,
         /,
         *,
         time_series: IntoTimeSeries,
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[True],
-    ) -> Generator[tuple[tuple[_A1, _A1, _A2, _A2, _A3, _A3], SplitState[date]], None, None]: ...  # pragma: no cover
+    ) -> Generator[
+        tuple[tuple[_ArrayT1, _ArrayT1, _ArrayT2, _ArrayT2, _ArrayT3, _ArrayT3], SplitState[DateTimeLike]], None, None
+    ]: ...  # pragma: no cover
 
     @overload
     def split(
@@ -565,7 +567,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         start_dt: DateTimeLike | None = ...,
         end_dt: DateTimeLike | None = ...,
         return_splitstate: Literal[True],
-    ) -> Generator[tuple[tuple[Any, ...], SplitState[date]], None, None]: ...  # pragma: no cover
+    ) -> Generator[tuple[tuple[Any, ...], SplitState[DateTimeLike]], None, None]: ...  # pragma: no cover
 
     @overload
     def split(
@@ -576,13 +578,11 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         end_dt: DateTimeLike | None = ...,
         return_splitstate: bool,
     ) -> Generator[
-        tuple[Any, ...] | tuple[tuple[Any, ...], SplitState[date]],
+        tuple[Any, ...] | tuple[tuple[Any, ...], SplitState[DateTimeLike]],
         None,
         None,
     ]: ...  # pragma: no cover
 
-    # `date | None` rather than `DateTimeLike | None`: `date` is the bound of the TypeVar, and only the overloads form
-    # the public contract.
     def split(
         self: Self,
         *arrays: IntoArray,
@@ -590,7 +590,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         start_dt: date | None = None,
         end_dt: date | None = None,
         return_splitstate: bool = False,
-    ) -> Generator[tuple[IntoArray, ...] | tuple[tuple[IntoArray, ...], SplitState[date]], None, None]:
+    ) -> Generator[tuple[IntoArray, ...] | tuple[tuple[IntoArray, ...], SplitState[Any]], None, None]:
         """Returns a generator of split arrays based on the `time_series`.
 
         The `time_series` argument is split on split state values to create boolean masks for training - from train_
@@ -610,7 +610,9 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         By returning the split state, the user has the freedom and flexibility to apply any logic.
 
         Arguments:
-            *arrays: The arrays to split. Must have the same length as `time_series`.
+            *arrays: The arrays to split. Must have the same length as `time_series`. Dataframes and series, including
+                `time_series`, must all come from the same library, and so must arrays. For example, `numpy` arrays can
+                be combined with `pandas` dataframes, but not with `dask` arrays.
             time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not
                 required to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted,
                 as is a `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`,
@@ -635,46 +637,42 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
                 - If no arrays are provided as input.
                 - If the arrays provided have different lengths.
                 - If the length of the time series does not match the length of the arrays.
+            TypeError: If dataframes and series, or arrays, come from different libraries.
         """
         n_arrays = len(arrays)
         if n_arrays == 0:
             msg = "At least one array required as input"
             raise ValueError(msg)
 
-        arrays_ = tuple(wrap_array(array) for array in arrays)
-        time_series_ = wrap_time_series(time_series)
+        wrapped_arrays = tuple(wrap_array(array) for array in arrays)
+        wrapped_time_series = wrap_time_series(time_series)
+        check_same_library(*wrapped_arrays, wrapped_time_series)
 
-        ts_shape = time_series_.shape
+        ts_shape = wrapped_time_series.shape
         if len(ts_shape) != 1:
             msg = f"Time series must be 1-dimensional. Got {len(ts_shape)} dimensions."
             raise ValueError(msg)
 
-        arr_len = arrays_[0].shape[0]
+        n_rows = wrapped_arrays[0].shape[0]
 
-        if n_arrays > 1 and not all(a.shape[0] == arr_len for a in arrays_[1:]):
-            msg = f"All arrays must have the same length. Got {[a.shape[0] for a in arrays_]}"
+        if not all(array.shape[0] == n_rows for array in wrapped_arrays):
+            msg = f"All arrays must have the same length. Got {[array.shape[0] for array in wrapped_arrays]}"
             raise ValueError(msg)
 
-        if arr_len != ts_shape[0]:
-            msg = f"Time series and arrays must have the same length. Got {arr_len} and {ts_shape[0]}"
+        if n_rows != ts_shape[0]:
+            msg = f"Time series and arrays must have the same length. Got {n_rows} and {ts_shape[0]}"
             raise ValueError(msg)
 
-        # Normalised rather than left as `Any`: a numpy or dask time series yields `np.datetime64`, which supports
-        # neither `relativedelta` arithmetic nor `SplitState`'s validation.
-        time_start = to_boundary(start_dt or time_series_.min())
-        time_end = to_boundary(end_dt or time_series_.max())
-
-        if time_start >= time_end:
-            msg = "`time_start` must be before `time_end`."
-            raise ValueError(msg)
+        loaded_time_series = load_if_dask(wrapped_time_series)
+        time_start, time_end = period_bounds(loaded_time_series, start_dt, end_dt)
 
         for split in self._splits_from_period(time_start, time_end):
-            train_mask = (time_series_ >= split.train_start) & (time_series_ < split.train_end)
-            forecast_mask = (time_series_ >= split.forecast_start) & (time_series_ < split.forecast_end)
+            train_mask = period_mask(loaded_time_series, split.train_start, split.train_end)
+            forecast_mask = period_mask(loaded_time_series, split.forecast_start, split.forecast_end)
 
             train_forecast_arrays = tuple(
                 chain.from_iterable(
-                    (index_array(array, train_mask), index_array(array, forecast_mask)) for array in arrays_
+                    (filter_array(array, train_mask), filter_array(array, forecast_mask)) for array in wrapped_arrays
                 ),
             )
 

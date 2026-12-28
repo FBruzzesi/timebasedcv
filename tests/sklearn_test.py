@@ -13,7 +13,7 @@ from timebasedcv.sklearn import TimeBasedCVSplitter
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-    from tests.conftest import CvKwargs, GeneratedTestData
+    from tests.conftest import ArrayConstructor, CvKwargs, GeneratedTestData
 
 RNG = np.random.default_rng(seed=42)
 SIZE = 10
@@ -55,6 +55,16 @@ def test_cv_splitter(valid_kwargs: CvKwargs, generate_test_data: GeneratedTestDa
     ).fit(X, y)  # pyright: ignore[reportUnknownMemberType]
 
     assert hasattr(random_search_cv, "best_estimator_")
+
+
+def test_cv_splitter_infers_bounds(
+    base_kwargs: CvKwargs, array_constructor: ArrayConstructor, generate_test_data: GeneratedTestData
+) -> None:
+    """The bounds of a numpy or dask time series are inferred when not given."""
+    _, _, time_series, X, _ = generate_test_data
+    cv = TimeBasedCVSplitter(time_series=array_constructor(time_series), **base_kwargs)
+
+    assert len(list(cv.split(X))) == cv.get_n_splits() > 0
 
 
 @pytest.mark.parametrize(

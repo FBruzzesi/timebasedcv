@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, TypeVar, ru
 
 if TYPE_CHECKING:
     from typing_extensions import Never, Self
+    from typing_extensions import TypeVar as TypeVarWithDefault
 
 __all__ = (
     "BoolMask",
@@ -20,16 +21,17 @@ __all__ = (
     "WindowType",
 )
 
-# `Any` appears below only as the parameter of a method the library calls with a type that implementers do not declare:
-# numpy's `__getitem__` and `__ge__`, for instance, reject an arbitrary `BoolMask` and a bare `date` statically although
-# both work. Return types never are `Any`, so nothing unchecked is handed back to the caller.
+# `Any` is mostly used for parameters that implementers type too narrowly: numpy's `__ge__`, for instance, does not
+# declare that it accepts a `date`.
 
-DateTimeLike = TypeVar("DateTimeLike", bound=date)
+if TYPE_CHECKING:
+    # The default makes `split` return `SplitState[date]` when no bound is given. At runtime it requires Python 3.13.
+    DateTimeLike = TypeVarWithDefault("DateTimeLike", bound=date, default=date)
+else:
+    DateTimeLike = TypeVar("DateTimeLike", bound=date)
 """A `date`, or one of its subclasses `datetime` and `pd.Timestamp`.
 
-Bound rather than constrained to the three types: a constraint on `pd.Timestamp` turns the whole TypeVar into `Any` for
-users without `pandas` installed. Mixing the three types is rejected at runtime by `SplitState`, not statically, as
-subclassing makes any mix a valid `date`.
+Not constrained to the three types, as that makes it `Any` for users without `pandas` installed.
 """
 
 FrequencyUnit: TypeAlias = Literal[
@@ -41,13 +43,7 @@ ModeType: TypeAlias = Literal["forward", "backward"]
 
 @runtime_checkable
 class BoolMask(Protocol):
-    """A boolean mask, as produced by comparing a time series against a boundary.
-
-    Concretely one of `narwhals.Series`, a boolean `numpy.ndarray`, or a boolean `dask.array.Array`. Only the two
-    operations the split loop performs on a mask are required: taking its length, and combining two of them with `&`.
-    """
-
-    def __len__(self) -> int: ...
+    """The result of comparing a time series against a boundary."""
 
     def __and__(self, other: Self, /) -> BoolMask: ...
 
@@ -64,78 +60,51 @@ class HasShape(Protocol):
 class IntoArray(Protocol):
     """Anything accepted as an array to split: sized and indexable.
 
-    Covers `pandas`/`polars`/`pyarrow` frames and series, `numpy` and `dask` arrays. The contract is deliberately
-    minimal because everything else is narwhals' job: a supported native object is wrapped and validated by
-    `narwhals.from_native`, and an unsupported one is rejected there with a clear error.
+    Covers `pandas`/`polars`/`pyarrow` frames and series, `numpy` and `dask` arrays. The rest is validated at runtime.
 
-    Narwhals' own `IntoSeries` is not used for this. It declares `filter(*args: Any, **kwargs: Any)`, which pyrefly
-    reads as "must accept that exact call shape" and therefore rejects for pandas, polars *and* pyarrow, whose `filter`
-    methods all take named parameters. mypy and pyright treat the same declaration as a gradual signature and accept
-    them. Depending on it would make the public signature reject every pyarrow input under one of the three checkers.
+    Narwhals' own `IntoSeries` is not used as pyrefly rejects pandas, polars and pyarrow series for it.
     """
 
     def __len__(self) -> int: ...
 
-    # `object`, not `Any`: this library never looks at the result, and `object` accepts any implementer's return type
-    # while still refusing to let a caller silently do arithmetic on it.
-    # `Never` for the same reason: this library never indexes an `IntoArray`, so any key type satisfies the protocol.
+    # `Never` accepts implementers with any key type.
     def __getitem__(self, key: Never, /) -> object: ...
 
 
 IntoTimeSeries: TypeAlias = IntoArray
 """Anything accepted as the reference time series.
 
-Structurally identical to [`IntoArray`][timebasedcv._typing.IntoArray]; kept as a separate name because the argument
-must additionally be 1-dimensional, which is checked at runtime rather than statically. Note that `pyarrow.ChunkedArray`
-has no `shape`, `min` or `max`, so a stricter static contract would exclude a supported backend.
+Must also be 1-dimensional, which is checked at runtime. `pyarrow.ChunkedArray` has no `shape`, `min` or `max`, so they
+cannot be required here.
 """
 
 
 @runtime_checkable
 class MaskIndexable(Protocol):
-    """An array that can be sliced by a boolean mask.
-
-    This is the fallback contract for array types that
-    [narwhals](https://narwhals-dev.github.io/narwhals/){:target="_blank"} does not natively consume, such as
-    `numpy.ndarray` and `dask.array.Array`. Such objects are passed through untouched and indexed with `arr[mask]`.
-
-    Every member is typed as loosely as the implementation allows, on purpose. A protocol is only satisfiable if its
-    members are true supertypes of *every* intended implementer, and third-party containers (numpy, pandas, polars,
-    pyarrow, dask) carry large operator overload sets that a more specific signature fails to match.
-    """
+    """An array that can be sliced by a boolean mask, such as a `numpy` or `dask` array."""
 
     @property
     def shape(self) -> tuple[int, ...]: ...
 
     def __len__(self) -> int: ...
 
-    # `Self`, not `Any`: boolean-mask indexing preserves the container type for every supported backend. Declaring it
-    # is what lets `default_indexing_method` be type-preserving without a cast.
     def __getitem__(self, mask: Any, /) -> Self: ...
 
 
 @runtime_checkable
 class TimeComparable(Protocol):
-    """A 1-dimensional array of date-like values that can be compared against a scalar boundary.
-
-    The fallback contract for a `time_series` narwhals does not natively consume, i.e. a `numpy` or `dask` array of
-    datetimes. It needs more than [`MaskIndexable`][timebasedcv._typing.MaskIndexable] because the split boundaries
-    are derived from it (`min`/`max`) and it is compared elementwise to build the train and forecast masks.
-    """
+    """A 1-dimensional array of date-like values that can be compared against a scalar boundary."""
 
     @property
     def shape(self) -> tuple[int, ...]: ...
 
     def __len__(self) -> int: ...
 
-    # `object`, not `Any`: the scalar type a backend yields for its own minimum is genuinely unknown here (numpy hands
-    # back `np.datetime64`, pandas a `Timestamp`), and `object` says so without disabling checking downstream. Callers
-    # put the value through `timebasedcv.utils._backends.to_boundary` to get a usable date.
+    # The type depends on the backend: `timebasedcv.utils._backends.to_boundary` converts it to a date.
     def min(self) -> object: ...
 
     def max(self) -> object: ...
 
-    # `BoolMask`, not `Any`: the comparison result is only ever combined with `&` and used to index.
     def __ge__(self, other: Any, /) -> BoolMask: ...
 
     def __lt__(self, other: Any, /) -> BoolMask: ...
@@ -143,11 +112,14 @@ class TimeComparable(Protocol):
 
 @runtime_checkable
 class NarwhalsArray(Protocol):
-    """An array narwhals wrapped: filter it, then unwrap it.
+    """A narwhals dataframe or series.
 
-    Stated as a protocol because `nw.DataFrame[Any].to_native()` returns `Any`, whereas this returns
-    [`IntoArray`][timebasedcv._typing.IntoArray]. `to_native` is what tells it apart from native objects at runtime.
+    A protocol as `nw.DataFrame[Any].to_native()` returns `Any`. Only narwhals objects have a `to_native` method.
     """
+
+    # `Any` as narwhals does not export the type that `new_series` accepts as `backend`.
+    @property
+    def implementation(self) -> Any: ...
 
     def filter(self, predicate: Any, /) -> Self: ...
 

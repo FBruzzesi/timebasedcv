@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import re
-from contextlib import nullcontext as does_not_raise
-from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import date, datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 import narwhals.stable.v1 as nw
 import numpy as np
@@ -13,27 +11,28 @@ import pyarrow as pa
 import pytest
 
 from timebasedcv.utils._backends import (
-    default_indexing_method,
-    index_array,
+    filter_array,
+    period_mask,
     to_boundary,
     wrap_array,
     wrap_time_series,
 )
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
-
     from numpy.typing import NDArray
 
-    from tests.conftest import Backend
-    from timebasedcv._typing import BoolMask, IntoArray, IntoTimeSeries, MaskIndexable, NarwhalsArray, TimeComparable
+    from timebasedcv._typing import (
+        IntoArray,
+        IntoTimeSeries,
+        MaskIndexable,
+        NarwhalsArray,
+        TimeComparable,
+    )
 
 SIZE = 10
 arr = np.arange(SIZE)
 valid_mask = arr % 2 == 0
 expected = np.array([v for v in range(SIZE) if v % 2 == 0])
-
-invalid_mask = np.zeros(shape=SIZE + 1).astype(bool)
 
 # `SIZE` values, so that it can share a frame with `arr`. Annotated because `np.arange` over `datetime` bounds infers
 # an unknown dtype.
@@ -43,71 +42,33 @@ timestamps: NDArray[np.datetime64] = np.arange(
 
 
 @pytest.mark.parametrize(
-    ("array", "mask", "expected_", "context"),
+    ("native", "expected_native"),
     [
-        (arr, valid_mask, expected, does_not_raise()),
-        (
-            arr,
-            invalid_mask,
-            expected,
-            pytest.raises(ValueError, match=re.escape("Length of arr and mask must be equal.")),
-        ),
-    ],
-)
-def test_default_indexing_method(
-    array: NDArray[np.int_],
-    mask: NDArray[np.bool_],
-    expected_: NDArray[np.int_],
-    context: AbstractContextManager[object],
-) -> None:
-    """Tests the default indexing method with a numpy array."""
-    with context:
-        result = default_indexing_method(array, mask)
-        assert np.array_equal(result, expected_)
-
-
-def _as_mask(backend: Backend) -> nw.Series[Any]:
-    """`valid_mask` as a narwhals series, i.e. shaped the way `TimeBasedSplit.split` derives one."""
-    return nw.new_series("m", valid_mask, nw.Boolean(), backend=backend)
-
-
-@pytest.mark.parametrize(
-    ("native", "mask", "expected_native"),
-    [
-        # numpy is not narwhals-native, so both the array and its mask stay raw on this row.
-        (arr, valid_mask, expected),
-        (pd.Series(data=arr), _as_mask("pandas"), pd.Series(data=expected)),  # pandas series
+        (arr, expected),
+        (pd.Series(data=arr), pd.Series(data=expected)),  # pandas series
         (
             pd.DataFrame(data={"a": arr, "b": arr}),
-            _as_mask("pandas"),
             pd.DataFrame(data={"a": expected, "b": expected}),
         ),  # pandas dataframe
         (
             pl.Series(values=arr),
-            _as_mask("polars"),
             pl.Series(values=expected),
         ),  # polars series
         (
             pl.DataFrame(data={"a": arr, "b": arr}),
-            _as_mask("polars"),
             pl.DataFrame(data={"a": expected, "b": expected}),
         ),  # polars dataframe
         (
             # `.tolist()` rather than the raw ndarray: `pa.table` is not documented to accept numpy arrays as
             # values, and `pa.array` is itself untyped in `pyarrow-stubs`.
             pa.table({"a": arr.tolist(), "b": arr.tolist()}),
-            _as_mask("pyarrow"),
             pa.table({"a": expected.tolist(), "b": expected.tolist()}),
         ),  # pyarrow table
     ],
 )
-def test_index_array_preserves_backend(
-    native: IntoArray,
-    mask: BoolMask,
-    expected_native: IntoArray,
-) -> None:
-    """Tests that `index_array` selects the right rows and hands back the original native type."""
-    result = index_array(wrap_array(native), mask)
+def test_filter_array_preserves_backend(native: IntoArray, expected_native: IntoArray) -> None:
+    """Tests that `filter_array` selects the right rows and hands back the original native type."""
+    result = filter_array(wrap_array(native), valid_mask)
 
     assert type(result) is type(native), f"Expected {type(native)}, got {type(result)}"
 
@@ -195,15 +156,33 @@ def test_to_boundary_passes_through_date_like(value: date) -> None:
     assert to_boundary(value) is value
 
 
-@pytest.mark.parametrize("value", [np.datetime64("2023-01-01"), "2023-01-01", 1, None])
+@pytest.mark.parametrize("value", [np.datetime64("NaT", "ns"), pd.NaT, "2023-01-01", 1, None])
 def test_to_boundary_rejects_non_date_like(value: object) -> None:
-    """Tests that `to_boundary` rejects anything the split arithmetic cannot consume.
-
-    A `numpy`/`dask` time series yields `numpy.datetime64` from `.min()`, which cannot be compared against the array
-    itself at every resolution, so those backends require explicit `start_dt`/`end_dt`.
-    """
+    """Tests that `to_boundary` rejects anything the split arithmetic cannot consume."""
     with pytest.raises(TypeError, match="Cannot infer a time boundary from a"):
         to_boundary(value)
+
+
+@pytest.mark.parametrize("unit", ["D", "s", "us", "ns"])
+def test_to_boundary_converts_datetime64(unit: str) -> None:
+    """Tests that a `numpy.datetime64` becomes a `datetime` at any resolution."""
+    assert to_boundary(np.datetime64("2023-01-01").astype(f"datetime64[{unit}]")) == datetime(2023, 1, 1)
+
+
+def test_period_mask_keeps_nanoseconds() -> None:
+    """Tests that `pd.Timestamp` bounds are not truncated to microseconds."""
+    start = pd.Timestamp("2023-01-01 00:00:00.000000001")
+    values = np.array([start.value - 1, start.value, start.value + 1]).astype("datetime64[ns]")
+
+    assert np.array_equal(period_mask(values, start, pd.Timestamp(2023, 1, 2)), [False, True, True])
+
+
+def test_period_mask_rejects_timezone_aware_bounds() -> None:
+    """Tests that timezone-aware bounds are not silently converted to UTC."""
+    start = datetime(2023, 1, 1, tzinfo=timezone.utc)
+
+    with pytest.raises(TypeError, match="timezone-aware"):
+        period_mask(timestamps, start, start + timedelta(days=1))
 
 
 def test_wrappers_reject_unsupported_objects() -> None:

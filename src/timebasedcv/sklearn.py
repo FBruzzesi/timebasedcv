@@ -8,7 +8,7 @@ import numpy as np
 
 from timebasedcv._typing import HasShape
 from timebasedcv.core import TimeBasedSplit
-from timebasedcv.utils._backends import to_boundary, wrap_time_series
+from timebasedcv.utils._backends import load_if_dask, wrap_time_series
 
 sklearn_version: str = version("scikit-learn")
 
@@ -36,7 +36,6 @@ if TYPE_CHECKING:  # pragma: no cover
         FrequencyUnit,
         IntoTimeSeries,
         ModeType,
-        TimeComparable,
         WindowType,
     )
 
@@ -160,20 +159,13 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         )
 
         self.time_series_ = time_series
-        # `date` is the upper bound of `DateTimeLike` (`pd.Timestamp` <: `datetime` <: `date`),
-        # so it describes the stored value without making the class generic.
         self.start_dt_: date | None = start_dt
         self.end_dt_: date | None = end_dt
 
-        # Wrapped only for the length and boundary lookups below; `time_series_` keeps the caller's native object.
-        time_series_ = wrap_time_series(time_series)
-        self.size_: int = time_series_.shape[0]
-        self.n_splits: int = self._compute_n_splits(time_series_)
+        self.size_: int = wrap_time_series(time_series).shape[0]
+        self.n_splits: int = self.splitter.n_splits_of(time_series=time_series, start_dt=start_dt, end_dt=end_dt)
 
-    # `object`, not `Any`: scikit-learn calls this with whatever the user handed to `fit`, so anything at all may
-    # arrive and the signature has to say so. It cannot be narrowed either, and not only for honesty: the base class is
-    # unannotated, and pyrefly infers `DataFrame | list[str] | ndarray | spmatrix` for `X` from its body, which makes
-    # any narrower override a genuine Liskov violation. `object` keeps the checkers quiet *and* is the truth.
+    # `object` as scikit-learn passes whatever the user gave to `fit`.
     def split(
         self: Self,
         X: object = None,
@@ -200,7 +192,7 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
 
         yield from self.splitter.split(
             _indexes,
-            time_series=self.time_series_,
+            time_series=load_if_dask(self.time_series_),  # The indices are numpy, which cannot be mixed with dask.
             start_dt=self.start_dt_,
             end_dt=self.end_dt_,
             return_splitstate=False,
@@ -225,24 +217,12 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         self._validate_split_args(self.size_, X=X, y=y, groups=groups)
         return self.n_splits
 
-    def _compute_n_splits(self: Self, time_series: TimeComparable) -> int:
-        """Computes number of splits just once in the init."""
-        time_start = to_boundary(self.start_dt_ or time_series.min())
-        time_end = to_boundary(self.end_dt_ or time_series.max())
-
-        return self.splitter.n_splits_of(start_dt=time_start, end_dt=time_end)
-
     @staticmethod
     def _validate_split_args(
         size: int,
         **arrays: object,
     ) -> None:
-        """Validates the arguments passed to the `split` and `get_n_splits` methods.
-
-        The arguments arrive as `object` (see `split`), so the length check is guarded by an `isinstance` against the
-        runtime-checkable `HasShape` protocol. That both narrows for the type checkers and states the runtime
-        rule: `None`, or anything else carrying no `shape`, has no length to compare.
-        """
+        """Check that the arguments of `split` and `get_n_splits` have length `size`, if they have a `shape`."""
         for name, array in arrays.items():
             if isinstance(array, HasShape) and array.shape[0] != size:
                 msg = f"Invalid shape: {name}.shape[0]={array.shape[0]} doesn't match time_series.shape[0]={size}"

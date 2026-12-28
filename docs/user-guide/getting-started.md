@@ -303,9 +303,29 @@ for a_train, a_test, b_train, b_test, y_train, y_test in splits:
     The only requirement is that the all the arrays must have the same length, as we use the mask on the `time_series`
     to slice each one of them.
 
-!!! warning
-    Ideally each array can be a different type (numpy, pandas, polars, and so on...), in practice there are a few
-    limitations that might arise from the different types, so please be aware of that.
+!!! info
+    Dataframes and series, including the `time_series`, must all come from the same library (pandas, polars or pyarrow),
+    and so must arrays (numpy or dask), otherwise a `TypeError` is raised. Dataframes can be combined with arrays: numpy
+    with pandas is fine, numpy with dask or pandas with polars is not. Each input is returned in its original type.
+
+### Time series values
+
+The `time_series` can hold dates or datetimes. A few cases are worth knowing about:
+
+* **Inferred bounds**: for numpy and dask arrays, `start_dt` and `end_dt` are inferred as `datetime`, rounded down to the
+    microsecond.
+* **Missing values**: samples with a missing date are never selected. Numpy and dask arrays containing `NaT` require
+    explicit `start_dt` and `end_dt`.
+* **Timezones**: `start_dt` and `end_dt` must be timezone-aware if and only if the `time_series` is. Polars and PyArrow
+    also require them to be in the same timezone as the series. Numpy and dask datetimes have no timezone.
+
+!!! warning "Daylight saving time"
+    When the period includes a clock change, results depend on the type of the bounds. With `pandas.Timestamp`, which is
+    what pandas and PyArrow series yield when the bounds are inferred, one day is always 24 hours. With
+    `datetime.datetime`, which is what polars yields, one day ends at the same wall clock time, so it can last 23 or 25
+    hours, and splits by hours or smaller units can be uneven.
+
+    Convert the `time_series` to UTC to get the same splits for every type.
 
 ### Using Polars and PyArrow
 
