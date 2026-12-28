@@ -132,8 +132,10 @@ def align_bounds(start: date, end: date) -> tuple[date, date]:
 def period_bounds(time_series: TimeComparable, start_dt: date | None, end_dt: date | None) -> tuple[date, date]:
     """Return the bounds of the period to split, inferring from `time_series` those that are not given."""
     start, end = align_bounds(to_boundary(start_dt or time_series.min()), to_boundary(end_dt or time_series.max()))
-    if isinstance(time_series, nw.Series) and time_series.dtype == nw.Datetime:
-        return _to_datetime(start), _to_datetime(end)
+    if isinstance(time_series, nw.Series) and time_series.dtype == nw.Datetime and not isinstance(start, datetime):
+        # Only the series knows the timezone of two plain dates.
+        earliest = to_boundary(time_series.min())
+        return align_bounds(start, earliest)[0], align_bounds(end, earliest)[0]
     return start, end
 
 

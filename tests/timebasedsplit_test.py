@@ -788,6 +788,30 @@ def test_split_date_bound_timezone_aware(backend: Backend) -> None:
     assert state.train_start == pd.Timestamp("2023-01-02", tz="Europe/Rome")
 
 
+@pytest.mark.parametrize("tz", ["UTC", "Europe/Rome"])
+def test_split_two_date_bounds_timezone_aware(backend: Backend, tz: str) -> None:
+    """Two `date` bounds are midnight in the timezone of the series, also across a clock change."""
+    naive = pd.Series(pd.date_range("2023-03-01", "2023-05-01", freq="D"))
+    index = np.arange(len(naive))
+    frame = nw.from_dict({"t": naive.to_numpy()}, backend=backend)
+    aware = frame.select(nw.col("t").dt.replace_time_zone(tz))["t"].to_native()
+    start, end = date(2023, 3, 20), date(2023, 4, 10)
+
+    cv = TimeBasedSplit(frequency="weeks", train_size=1, forecast_horizon=1)
+    result = list(cv.split(index, time_series=aware, start_dt=start, end_dt=end))
+    expected = list(
+        cv.split(index, time_series=aware, start_dt=pd.Timestamp(start, tz=tz), end_dt=pd.Timestamp(end, tz=tz))
+    )
+    assert naive[result[0][0][0]] == pd.Timestamp(start)
+    if backend != "polars":  # Polars yields `datetime`, whose days do not always last 24 hours.
+        assert [[a.tolist() for a in arrays] for arrays in result] == [
+            [a.tolist() for a in arrays] for arrays in expected
+        ]
+    assert TimeBasedCVSplitter(
+        frequency="weeks", train_size=1, forecast_horizon=1, time_series=aware, start_dt=start, end_dt=end
+    ).get_n_splits() == len(result)
+
+
 @pytest.mark.parametrize("bounds", [(date(2023, 1, 1), pd.NaT), (pd.NaT, date(2023, 1, 1)), (start_dt, pd.NaT)])
 def test_n_splits_of_rejects_missing_bounds(base_kwargs: CvKwargs, bounds: tuple[date, date]) -> None:
     """A missing date is an error, not a period without splits."""

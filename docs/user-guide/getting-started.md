@@ -302,8 +302,11 @@ The `time_series` can hold dates or datetimes. A few cases are worth knowing abo
     microsecond.
 * **Missing values**: samples with a missing date are never selected. Numpy and dask arrays containing `NaT` require
     explicit `start_dt` and `end_dt`.
-* **Timezones**: `start_dt` and `end_dt` must be timezone-aware if and only if the `time_series` is. Polars and PyArrow
-    also require them to be in the same timezone as the series. Numpy and dask datetimes have no timezone.
+* **Plain dates**: when the `time_series` holds datetimes, a `date` passed as `start_dt` or `end_dt` is read as midnight,
+    in the timezone of the series. A timezone-aware `pandas.DatetimeIndex` does not accept a `date` for both.
+* **Timezones**: a `datetime` passed as `start_dt` or `end_dt` must be timezone-aware if and only if the `time_series`
+    is. Polars and PyArrow also require it to be in the same timezone as the series. Numpy and dask datetimes have no
+    timezone.
 
 !!! warning "Daylight saving time"
     When the period includes a clock change, results depend on the type of the bounds. With `pandas.Timestamp`, which is
