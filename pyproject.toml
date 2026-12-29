@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "timebasedcv"
-version = "0.3.0"
+version = "0.4.0"
 description = "Time based cross validation"
 authors = [{name = "Francesco Bruzzesi"}]
 license = "MIT"
