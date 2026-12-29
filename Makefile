@@ -40,10 +40,10 @@ docs-build:
 	fi; \
 	exit $$status
 
-pypi-push:
-	rm -rf dist
-	uv build
-	uv publish
+# The pushed tag starts the workflow that publishes to PyPI.
+setup-release:
+	python bump-version.py $(ARG)
+	gh pr create --title "$$(git log -1 --format=%s)" --body "Bump version" --base main
 
 get-version :
 	@echo $(shell grep -m 1 version pyproject.toml | tr -s ' ' | tr -d '"' | tr -d "'" | cut -d' ' -f3)

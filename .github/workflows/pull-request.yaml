@@ -65,6 +65,31 @@ jobs:
       - name: Run tests
         run: make test
 
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: "true"
+          cache-suffix: "3.12"
+          cache-dependency-glob: "pyproject.toml"
+      - name: Build
+        run: uv build
+      - name: Smoke test (wheel)
+        run: >-
+          uv run --isolated --no-project --with dist/*.whl
+          python -c "from tests.version_test import test_version_matches_pyproject as test; test()"
+      - name: Smoke test (source distribution)
+        run: >-
+          uv run --isolated --no-project --with dist/*.tar.gz
+          python -c "from tests.version_test import test_version_matches_pyproject as test; test()"
+
   doc-build:
     runs-on: ubuntu-latest
     steps:
