@@ -4,9 +4,9 @@ icon: lucide/calendar-range
 
 # Time based cross validation
 
-**timebasedcv** is a Python library that splits data for cross validation by time period.
+`timebasedcv` is a Python library that splits data for cross validation by time period.
 
-Many splitters count samples. **timebasedcv** counts time units, for example days or months. All the samples of one time
+Many splitters count samples. `timebasedcv` counts time units, for example days or months. All the samples of one time
 unit stay together, and the train set is always earlier than the forecast set.
 
 The library has two main classes:

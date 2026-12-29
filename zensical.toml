@@ -52,8 +52,8 @@ nav = [
 ]
 
 [project.theme]
-logo = "img/timebasedcv-logo.png"
-favicon = "img/timebasedcv-logo.png"
+logo = "assets/logo.png"
+favicon = "assets/logo.png"
 features = [
   "navigation.path",
   "navigation.indexes",

@@ -1,12 +1,19 @@
-<img src="https://raw.githubusercontent.com/FBruzzesi/timebasedcv/main/docs/img/timebasedcv-logo.svg" alt="timebasedcv logo" width=185 height=185 align="right">
+<!-- rumdl-disable MD033 MD041 -->
 
-![license-shield](https://img.shields.io/github/license/FBruzzesi/timebasedcv)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-![versions-shield](https://img.shields.io/pypi/pyversions/timebasedcv)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/FBruzzesi/timebasedcv/main/docs/assets/logo.svg" alt="timebasedcv logo" width="120" height="120">
+</p>
 
-# Time based cross validation
+<h1 align="center">timebasedcv</h1>
 
-**timebasedcv** is a Python library that splits data for cross validation by time period.
+<p align="center">
+  <a href="https://pypi.org/project/timebasedcv/"><img src="https://img.shields.io/pypi/v/timebasedcv" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/timebasedcv/"><img src="https://img.shields.io/pypi/pyversions/timebasedcv" alt="Supported Python versions"></a>
+  <a href="https://pypistats.org/packages/timebasedcv"><img src="https://img.shields.io/pypi/dm/timebasedcv" alt="Monthly downloads"></a>
+  <a href="https://github.com/FBruzzesi/timebasedcv/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/timebasedcv" alt="License"></a>
+</p>
+
+`timebasedcv` is a Python library that splits data for cross validation by time period.
 
 ---
 
@@ -14,7 +21,7 @@
 
 ---
 
-Many splitters count samples. **timebasedcv** counts time units, for example days or months. All the samples of one time
+Many splitters count samples. `timebasedcv` counts time units, for example days or months. All the samples of one time
 unit stay together, and the train set is always earlier than the forecast set.
 
 The library has two main classes:
