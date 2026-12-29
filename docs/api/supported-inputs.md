@@ -1,4 +1,4 @@
-# Supported inputs and dependencies
+# Supported inputs
 
 ## Libraries
 
@@ -21,13 +21,14 @@ All the inputs must have the same length. The time series must have one dimensio
 * All the arrays must come from one library: NumPy or Dask.
 * You can use dataframes and arrays together, for example pandas and NumPy.
 
-Other combinations cause a `TypeError`. `split` returns each input in its original type.
+Other combinations cause a `TypeError`. [`split`][timebasedcv.core.TimeBasedSplit.split] returns each input in its
+original type.
 
 ## Time series
 
 The time series can contain dates or datetimes.
 
-* `split` never selects a sample that has no date.
+* [`split`][timebasedcv.core.TimeBasedSplit.split] never selects a sample that has no date.
 * If a NumPy or Dask time series contains `NaT`, you must give `start_dt` and `end_dt`.
 
 ## Bounds
@@ -39,14 +40,3 @@ The time series can contain dates or datetimes.
 * If the time series has a time zone, a `datetime` bound must also have one. If not, the bound must not have one.
 * For Polars and PyArrow, the bounds and the time series must have the same time zone.
 * NumPy and Dask datetimes have no time zone.
-
-## Dependencies
-
-| Package | Version | Necessary |
-|---|---|---|
-| [Python](https://www.python.org/){:target="_blank"} | 3.10 or later | Always |
-| [narwhals](https://narwhals-dev.github.io/narwhals/){:target="_blank"} | 2.0.0 or later | Always |
-| [python-dateutil](https://dateutil.readthedocs.io/en/stable/){:target="_blank"} | 2.8.2 or later | Always |
-| [scikit-learn](https://scikit-learn.org/stable/){:target="_blank"} | 1.0.2 or later | Only for `TimeBasedCVSplitter` |
-
-`pip` does not install the dataframe and array libraries with `timebasedcv`. Install the libraries that you use.

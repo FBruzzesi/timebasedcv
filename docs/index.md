@@ -19,30 +19,47 @@ unit stay together, and the train set is always earlier than the forecast set.
 
 The library has two main classes:
 
-* [`TimeBasedSplit`](api/timebasedcv.md#timebasedcv.core.TimeBasedSplit) returns the train and forecast data.
-* [`TimeBasedCVSplitter`](api/sklearn.md#timebasedcv.sklearn.TimeBasedCVSplitter) returns indices, for use with
-    scikit-learn.
+* [`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit] returns the train and forecast data.
+* [`TimeBasedCVSplitter`][timebasedcv.sklearn.TimeBasedCVSplitter] returns indices, for use
+    with scikit-learn.
 
-The two classes accept data from pandas, Polars, PyArrow, NumPy and Dask. They return each input in its original type.
+The two classes accept data from pandas, Polars, PyArrow, NumPy and Dask.
+[`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit] returns each input in its original type.
 
 !!! warning "This library is experimental"
 
     Some cases can fail. If you find a problem,
     [open an issue](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"}.
 
-## Install the library
+## Installation
 
 ```bash
 python -m pip install timebasedcv
 ```
 
-For other procedures, refer to [Installation](installation.md).
+The package is on [PyPI](https://pypi.org/project/timebasedcv/){:target="_blank"}. It is a pure Python library: there is
+nothing to compile, and it operates on all platforms with Python 3.10 or later.
+
+It has two dependencies, and `pip` installs them for you:
+
+* [narwhals](https://narwhals-dev.github.io/narwhals/){:target="_blank"} 2.0.0 or later, to support many dataframe
+    libraries.
+* [python-dateutil](https://dateutil.readthedocs.io/en/stable/){:target="_blank"} 2.8.2 or later, to calculate dates.
+
+`pip` does not install the dataframe and array libraries. Install the libraries that you use.
+
+[`TimeBasedCVSplitter`][timebasedcv.sklearn.TimeBasedCVSplitter] also needs
+[scikit-learn](https://scikit-learn.org/stable/){:target="_blank"} 1.0.2 or later:
+
+```bash
+python -m pip install "timebasedcv[scikit-learn]"
+```
 
 ## Find the correct page
 
 | Your goal | Section |
 |---|---|
-| Learn the library, step by step | [Tutorial](tutorial/first-cross-validation.md) |
+| Learn the library, step by step | Tutorials. Start with [Your first time-based cross validation](tutorial/first-cross-validation.md) |
 | Do a specific task | How-to guides, for example [Tune a scikit-learn model](how-to/scikit-learn.md) |
 | Find a parameter, a type or a method | Reference, for example [Parameters](api/parameters.md) |
 | Understand how the library operates | Explanation, for example [How splits are made](explanation/how-splits-are-made.md) |

@@ -3,7 +3,7 @@
 General information:
 
 - [Parameters](parameters.md)
-- [Supported inputs and dependencies](supported-inputs.md)
+- [Supported inputs](supported-inputs.md)
 
 Classes and methods:
 

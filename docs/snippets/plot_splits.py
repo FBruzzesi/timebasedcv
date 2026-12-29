@@ -1,26 +1,23 @@
-import plotly.graph_objects as go
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    import numpy as np
+    from matplotlib.axes import Axes
+    from numpy.typing import NDArray
+
+    Times = NDArray[np.datetime64]
 
 
-def plot_splits(splits, title):
-    """Plot the samples of each split. Each split is one row."""
-    fig = go.Figure()
+def plot_splits(ax: Axes, splits: Iterable[tuple[Times, Times]], title: str) -> None:
+    """Plot the time of each sample. Each split is one row."""
+    splits = list(splits)
+    for number, (train, forecast) in enumerate(splits, start=1):
+        ax.plot(train, [number] * len(train), "|", color="C0", markersize=12)
+        ax.plot(forecast, [number] * len(forecast), "|", color="C1", markersize=12)
 
-    for number, (time_train, time_forecast, y_train, y_forecast) in enumerate(splits, start=1):
-        for name, times, values, color, symbol in (
-            ("Train", time_train, y_train, "rgb(57, 105, 172)", "circle"),
-            ("Forecast", time_forecast, y_forecast, "indianred", "diamond"),
-        ):
-            fig.add_scatter(
-                x=times,
-                y=number + values / 20,
-                name=name,
-                mode="markers",
-                marker={"color": color, "symbol": symbol},
-                legendgroup=name,
-                showlegend=number == 1,
-            )
-
-    fig.update_yaxes(autorange="reversed", dtick=1, title="Split")
-    fig.update_xaxes(range=["2022-12-31", "2023-02-01"])
-    fig.update_layout(title=title, height=400, margin={"l": 50, "r": 20, "t": 50, "b": 30})
-    return fig
+    ax.set(title=title, ylabel="Split", yticks=range(1, len(splits) + 1), ylim=(len(splits) + 0.6, 0.4))
+    ax.legend(ax.lines[:2], ["Train", "Forecast"], loc="upper left", bbox_to_anchor=(1, 1))

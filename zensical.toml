@@ -16,8 +16,12 @@ use_directory_urls = true
 watch = ["src"]
 
 nav = [
-  { "Home" = [{ "Home" = "index.md" }, { "Installation" = "installation.md" }] },
-  { "Tutorial" = [{ "Your first cross validation" = "tutorial/first-cross-validation.md" }] },
+  { "Home" = "index.md" },
+  { "Tutorials" = [
+    { "Your first cross validation" = "tutorial/first-cross-validation.md" },
+    { "Compare rolling and expanding windows" = "tutorial/compare-windows.md" },
+    { "Tune and test a forecast model" = "tutorial/tune-and-test.md" },
+  ] },
   { "How-to guides" = [
     { "Tune a scikit-learn model" = "how-to/scikit-learn.md" },
     { "Retrain only when necessary" = "how-to/retrain.md" },
@@ -29,7 +33,7 @@ nav = [
   { "Reference" = [
     "api/index.md",
     { "Parameters" = "api/parameters.md" },
-    { "Supported inputs and dependencies" = "api/supported-inputs.md" },
+    { "Supported inputs" = "api/supported-inputs.md" },
     "api/timebasedcv.md",
     "api/core.md",
     "api/sklearn.md",
@@ -94,6 +98,7 @@ separator = '[\s\-,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|(?!\b)(?=[A-Z][a-z])'
 
 # Keeps the links to the pages before the Diátaxis structure
 [project.plugins.redirects.redirect_maps]
+"installation.md" = "index.md"
 "user-guide/index.md" = "index.md"
 "user-guide/getting-started.md" = "tutorial/first-cross-validation.md"
 "user-guide/advanced.md" = "explanation/how-splits-are-made.md"

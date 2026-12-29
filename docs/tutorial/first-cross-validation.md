@@ -1,5 +1,9 @@
 # Your first time-based cross validation
 
+```python exec="yes" session="tutorial"
+--8<-- "docs/snippets/show.py"
+```
+
 In this tutorial, you split a small dataset by time. Then you plot the splits, and you calculate the score of a model on
 each split. You must know the basics of cross validation.
 
@@ -9,32 +13,42 @@ library in all the examples.
 ## Install the libraries
 
 ```bash
-python -m pip install "timebasedcv[scikit-learn]" numpy plotly
+python -m pip install "timebasedcv[scikit-learn]" numpy matplotlib
 ```
 
 Install the library of your data also: `pandas`, `polars`, `pyarrow` or `"dask[array]"`.
 
 ## Make the data
 
-Make a dataset with 400 samples in January 2023. The number of samples is different for each day.
+Make a dataset with 400 samples in January 2023:
 
-```python exec="yes" source="above" session="tutorial" title="Make the data"
---8<-- "docs/snippets/data.py"
+```python exec="yes" source="above" session="tutorial"
+--8<-- "docs/snippets/data.py:3:"
 ```
 
-Count the samples of the first days:
+Plot the number of samples for each day:
 
-```python exec="yes" source="above" result="text" session="tutorial"
+```python exec="yes" source="above" session="tutorial"
+import matplotlib.pyplot as plt
+
 days, counts = np.unique(time.astype("datetime64[D]"), return_counts=True)
 
-for day, count in zip(days[:5], counts[:5]):
-    print(f"{day}: {count} samples")
+fig, ax = plt.subplots()
+ax.bar(days, counts)
+ax.set(title="Samples for each day", ylabel="Number of samples")
 ```
+
+```python exec="yes" html="yes" session="tutorial"
+show(fig, alt="Bar plot of the number of samples for each day of January 2023. The bars have different heights.")
+```
+
+The number of samples is different for each day. Thus, a splitter that counts samples cannot make splits with a constant
+number of days.
 
 ## Make a splitter
 
-Make a `TimeBasedSplit` object. This splitter uses 10 days to train and 5 days to forecast. It ignores 1 day between the
-two sets, and it moves 3 days forward after each split.
+Make a [`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit] object. This splitter uses 10 days to train and 5 days to
+forecast. It ignores 1 day between the two sets, and it moves 3 days forward after each split.
 
 ```python exec="yes" source="above" session="tutorial"
 from timebasedcv import TimeBasedSplit
@@ -48,9 +62,12 @@ splitter = TimeBasedSplit(
 )
 ```
 
+For a description of each parameter, refer to [Parameters](../api/parameters.md).
+
 ## Split the data
 
-Put the data in the types of your library. Then call `split` with the data, and with the time of each sample:
+Put the data in the types of your library. Then call [`split`][timebasedcv.core.TimeBasedSplit.split] with the data, and
+with the time of each sample:
 
 === "pandas"
 
@@ -102,26 +119,23 @@ Put the data in the types of your library. Then call `split` with the data, and 
     ```python exec="yes" source="above" result="text" session="tutorial"
     import dask.array as da
 
-    X = da.from_array(np.column_stack([a, b]), chunks=100)
-    target = da.from_array(y, chunks=100)
-    time_series = da.from_array(time, chunks=100)
+    X = da.from_array(np.column_stack([a, b]), chunks=500)
+    target = da.from_array(y, chunks=500)
+    time_series = da.from_array(time, chunks=500)
 
     for X_train, X_forecast, y_train, y_forecast in splitter.split(X, target, time_series=time_series):
         print(f"{type(X_train).__name__}: train {X_train.shape}, forecast {X_forecast.shape}")
     ```
 
-    `split` loads the time series in memory. The arrays that it returns stay lazy.
+    [`split`][timebasedcv.core.TimeBasedSplit.split] loads the time series in memory. The arrays that it returns stay
+    lazy.
 
-For each input, `split` returns a train part and a forecast part, in the type of the input. The number of rows changes, because each split has a
-constant number of days and not a constant number of samples.
-
-The splits are the same for all the libraries, because they use only the time series.
-
-The last forecast set is small. The data stops before the end of its 5 days.
+For each input, [`split`][timebasedcv.core.TimeBasedSplit.split] returns a train part and a forecast part, in the type
+of the input. The splits are the same for all the libraries, because they use only the time series.
 
 ## Plot the splits
 
-Look at the splits. This function draws one row for each split:
+The function `plot_splits` draws one row for each split, and one line for each sample. Copy its code:
 
 ??? example "Code of `plot_splits`"
 
@@ -129,34 +143,53 @@ Look at the splits. This function draws one row for each split:
     --8<-- "docs/snippets/plot_splits.py"
     ```
 
+Split the time series itself, and plot the result:
+
 ```python exec="yes" source="above" session="tutorial"
-splits = splitter.split(time, y, time_series=time)
-fig = plot_splits(splits, title="Time-based cross validation")
+fig, ax = plt.subplots()
+plot_splits(ax, splitter.split(time, time_series=time), title="Time-based splits")
 ```
 
 ```python exec="yes" html="yes" session="tutorial"
-print(fig.to_html(full_html=False, include_plotlyjs="cdn", div_id="tutorial-splits"))
+show(fig, alt="Seven rows, one for each split. In each row, the forecast samples are later than the train samples, with a gap of one day between them.")
 ```
 
-In each row, the forecast set is later than the train set. The empty space between them is the gap.
+Look at the plot:
+
+* In each row, the forecast set is later than the train set. The empty space between them is the
+    [`gap`](../api/parameters.md#gap).
+* Each row starts 3 days after the previous row. This is the [`stride`](../api/parameters.md#stride).
+* The last forecast set is short, because the data stops before the end of its 5 days.
 
 ## Calculate the score of a model
 
 Train a model on each train set, and calculate its score on the related forecast set:
 
-```python exec="yes" source="above" result="text" session="tutorial"
+```python exec="yes" source="above" session="tutorial"
 from sklearn.linear_model import Ridge
 
+scores = []
 for X_train, X_forecast, y_train, y_forecast in splitter.split(X, target, time_series=time_series):
     model = Ridge().fit(X_train, y_train)
-    print(f"R2 score: {model.score(X_forecast, y_forecast):.2f}")
+    scores.append(model.score(X_forecast, y_forecast))
+
+fig, ax = plt.subplots()
+ax.bar(range(1, len(scores) + 1), scores)
+ax.axhline(np.mean(scores), color="black", linestyle="--", label=f"Mean: {np.mean(scores):.2f}")
+ax.set(title="Score of each split", xlabel="Split", ylabel="R2 score")
+ax.legend(loc="lower right")
+```
+
+```python exec="yes" html="yes" session="tutorial"
+show(fig, alt="Bar plot of the R2 score of each split, with a dashed line for the mean score.")
 ```
 
 You completed a time-based cross validation. The model never used data from the future.
 
 ## Next steps
 
-* To change the shape of the splits, read [How splits are made](../explanation/how-splits-are-made.md).
-* To find the best parameters of a model, read [Tune a scikit-learn model](../how-to/scikit-learn.md).
-* To use dataframes and arrays together, read
-    [Supported inputs and dependencies](../api/supported-inputs.md#permitted-combinations).
+* To learn when old data helps a model, do the tutorial
+    [Compare rolling and expanding windows](compare-windows.md).
+* To learn how to select the parameters of a model, do the tutorial
+    [Tune and test a forecast model](tune-and-test.md).
+* To understand the shape of the splits, read [How splits are made](../explanation/how-splits-are-made.md).
