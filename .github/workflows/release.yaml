@@ -1,0 +1,41 @@
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions: {}
+
+jobs:
+  pypi-release:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+    permissions:
+      contents: read
+      id-token: write  # OIDC token that PyPI verifies for trusted publishing
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        # The cache is off because this workflow publishes the package.
+        # An attacker who changes the cache could thus change the package.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - name: Build
+        run: uv build
+      - name: Smoke test (wheel)
+        run: >-
+          uv run --isolated --no-project --with dist/*.whl
+          python -c "from tests.version_test import test_version_matches_pyproject as test; test()"
+      - name: Smoke test (source distribution)
+        run: >-
+          uv run --isolated --no-project --with dist/*.tar.gz
+          python -c "from tests.version_test import test_version_matches_pyproject as test; test()"
+      - name: Publish
+        run: uv publish --trusted-publishing always
