@@ -14,6 +14,7 @@ edit_uri = "edit/main/docs"
 # Configuration
 use_directory_urls = true
 watch = ["src"]
+extra_css = ["css/accessibility.css"]
 
 nav = [
   { "Home" = "index.md" },
@@ -104,6 +105,10 @@ separator = '[\s\-,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|(?!\b)(?=[A-Z][a-z])'
 "user-guide/advanced.md" = "explanation/how-splits-are-made.md"
 "user-guide/scikit-learn.md" = "how-to/scikit-learn.md"
 
+# Without this line, screen readers read HTML tags in the titles of the API links
+[project.plugins.autorefs]
+strip_title_tags = true
+
 [project.plugins.mkdocstrings]
 enable_inventory = true
 
@@ -158,7 +163,6 @@ generic = true
 smart_enable = "all"
 
 [project.markdown_extensions.pymdownx.highlight]
-anchor_linenums = true
 
 [project.markdown_extensions.pymdownx.magiclink]
 repo_url_shorthand = true
