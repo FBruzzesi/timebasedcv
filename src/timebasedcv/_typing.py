@@ -26,17 +26,17 @@ __all__ = (
     "WindowType",
 )
 
-# `Any` is mostly used for parameters that implementers type too narrowly: numpy's `__ge__`, for instance, does not
-# declare that it accepts a `date`.
+# Most of the `Any` parameters are here because a library declares a type that is too narrow. For example, the `__ge__`
+# of numpy does not declare that it accepts a `date`.
 
 if TYPE_CHECKING:
-    # The default makes `split` return `SplitState[date]` when no bound is given. At runtime it requires Python 3.13.
+    # With this default, `split` returns `SplitState[date]` if there are no bounds. At runtime, it needs Python 3.13.
     DateTimeLike = TypeVarWithDefault("DateTimeLike", bound=date, default=date)
 else:
     DateTimeLike = TypeVar("DateTimeLike", bound=date)
 """A `date`, or one of its subclasses `datetime` and `pd.Timestamp`.
 
-Not constrained to the three types, as that makes it `Any` for users without `pandas` installed.
+It has a bound and not a list of the three types. With a list, it becomes `Any` for users who do not have `pandas`.
 """
 
 FrequencyUnit: TypeAlias = Literal[
@@ -48,14 +48,14 @@ ModeType: TypeAlias = Literal["forward", "backward"]
 
 @runtime_checkable
 class BoolMask(Protocol):
-    """The result of comparing a time series against a boundary."""
+    """The result of a comparison between a time series and a date."""
 
     def __and__(self, other: Self, /) -> BoolMask: ...
 
 
 @runtime_checkable
 class HasShape(Protocol):
-    """Anything exposing a `shape`, including objects that cannot be indexed such as `scipy.sparse.coo_matrix`."""
+    """An object with a `shape`. Some of these objects have no index, for example `scipy.sparse.coo_matrix`."""
 
     @property
     def shape(self) -> tuple[int, ...]: ...
@@ -63,33 +63,35 @@ class HasShape(Protocol):
 
 @runtime_checkable
 class IntoArray(Protocol):
-    """Anything accepted as an array to split: sized and indexable.
+    """An object that `split` accepts as data. It must have a length and an index.
 
-    Covers `pandas`/`polars`/`pyarrow` frames and series, `numpy` and `dask` arrays. The rest is validated at runtime.
+    This includes `pandas`, `polars` and `pyarrow` dataframes and series, and `numpy` and `dask` arrays. The code checks
+    the other conditions at runtime.
 
-    Narwhals' own `IntoSeries` is not used as pyrefly rejects pandas, polars and pyarrow series for it.
+    The `IntoSeries` type of narwhals is not sufficient, because pyrefly rejects pandas, polars and pyarrow series for
+    it.
     """
 
     def __len__(self) -> int: ...
 
-    # `Never` accepts implementers with any key type.
+    # With `Never`, the key can have any type.
     def __getitem__(self, key: Never, /) -> object: ...
 
 
 Mask: TypeAlias = "nw.Series[Any] | NDArray[np.bool_]"
-"""The rows to select: a narwhals series if the time series is one, otherwise a numpy array."""
+"""The rows to select. It is a narwhals series if the time series is one. If not, it is a numpy array."""
 
 IntoTimeSeries: TypeAlias = IntoArray
-"""Anything accepted as the reference time series.
+"""An object that `split` accepts as time series.
 
-Must also be 1-dimensional, which is checked at runtime. `pyarrow.ChunkedArray` has no `shape`, `min` or `max`, so they
-cannot be required here.
+It must have one dimension, and the code checks this at runtime. This type does not include `shape`, `min` and `max`,
+because `pyarrow.ChunkedArray` does not have them.
 """
 
 
 @runtime_checkable
 class MaskIndexable(Protocol):
-    """An array that can be sliced by a boolean mask, such as a `numpy` or `dask` array."""
+    """An array that accepts a boolean mask as index, for example a `numpy` or `dask` array."""
 
     @property
     def shape(self) -> tuple[int, ...]: ...
@@ -101,14 +103,14 @@ class MaskIndexable(Protocol):
 
 @runtime_checkable
 class TimeComparable(Protocol):
-    """A 1-dimensional array of date-like values that can be compared against a scalar boundary."""
+    """An array of dates, in one dimension, that supports comparison with a date."""
 
     @property
     def shape(self) -> tuple[int, ...]: ...
 
     def __len__(self) -> int: ...
 
-    # The type depends on the backend: `timebasedcv.utils._backends.to_boundary` converts it to a date.
+    # The type is different for each library. `timebasedcv.utils._backends.to_boundary` converts it to a date.
     def min(self) -> object: ...
 
     def max(self) -> object: ...
@@ -122,10 +124,11 @@ class TimeComparable(Protocol):
 class NarwhalsArray(Protocol):
     """A narwhals dataframe or series.
 
-    A protocol as `nw.DataFrame[Any].to_native()` returns `Any`. Only narwhals objects have a `to_native` method.
+    This is a protocol because `nw.DataFrame[Any].to_native()` returns `Any`. Only narwhals objects have a `to_native`
+    method.
     """
 
-    # `Any` as narwhals declares it with a private descriptor, which pyright does not match against `nw.Implementation`.
+    # narwhals uses a private descriptor here, and pyright does not accept it as `nw.Implementation`. Thus, use `Any`.
     @property
     def implementation(self) -> Any: ...
 
@@ -136,6 +139,6 @@ class NarwhalsArray(Protocol):
 
 @runtime_checkable
 class PytzTimezone(Protocol):
-    """A `pytz` timezone, as used by pandas 2. Setting it as `tzinfo` directly gives the wrong UTC offset."""
+    """A `pytz` time zone. pandas 2 uses this type. If you set it as `tzinfo` directly, the UTC offset is incorrect."""
 
     def localize(self, dt: datetime, /) -> datetime: ...

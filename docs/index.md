@@ -1,89 +1,61 @@
-
-![license-shield](https://img.shields.io/github/license/FBruzzesi/timebasedcv)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-![versions-shield](https://img.shields.io/pypi/pyversions/timebasedcv)
-
-<img src="img/timebasedcv-logo.svg" width=160 height=160 align="right">
-
-# Timebased Cross Validation
-
-**timebasedcv** is a Python library that provides a cross validation strategy based on time.
-
+---
+icon: lucide/calendar-range
 ---
 
-[Documentation](https://fbruzzesi.github.io/timebasedcv) | [Repository](https://github.com/fbruzzesi/timebasedcv){:target="_blank"} | [Issue Tracker](https://github.com/fbruzzesi/timebasedcv/issues){:target="_blank"}
+# Time based cross validation
 
----
+**timebasedcv** is a Python library that splits data for cross validation by time period.
 
-## Disclaimer ⚠️
+Many splitters count samples. **timebasedcv** counts time units, for example days or months. All the samples of one time
+unit stay together, and the train set is always earlier than the forecast set.
 
-This codebase is experimental and is working for my use cases.
-It is very probable that there are cases not entirely covered and for which it could break (badly).
-If you find them, please feel free to open an issue in the [issue page](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"} of the repo.
+The library has two main classes:
 
-## Description ✨
+* [`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit] returns the train and forecast data.
+* [`TimeBasedCVSplitter`][timebasedcv.sklearn.TimeBasedCVSplitter] returns indices, for use
+    with scikit-learn.
 
-The current implementation of [scikit-learn TimeSeriesSplit](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html){:target="_blank"}
-lacks the flexibility of having multiple samples within the same time period (or time unit).
+The two classes accept data from pandas, Polars, PyArrow, NumPy and Dask.
+[`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit] returns each input in its original type.
 
-**timebasedcv** addresses such problem by providing a cross validation strategy based on a **time period**
-rather than the number of samples. This is useful when the data is time dependent,
-and the split should keep together samples within the same time window.
+!!! warning "This library is experimental"
 
-Temporal data leakage is an issue and we want to prevent it from happening by providing splits that make sure the past
-and the future are well separated, so that data leakage does not spoil in a model cross validation.
+    Some cases can fail. If you find a problem,
+    [open an issue](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"}.
 
-Again, these splits points solely depend on the time period and not the number of observations.
-
-### Features 📜
-
-We introduce two main classes:
-
-* [`TimeBasedSplit`](api/timebasedcv.md#timebasedcv.core.TimeBasedSplit){:target="_blank"} allows to define a split
-    based on time unit (frequency), train size, test size, gap, stride, window type and mode.
-
-    !!! warning
-        `TimeBasedSplit` is **not** compatible with [scikit-learn CV Splitters](https://scikit-learn.org/stable/common_pitfalls.html#id3){:target="_blank"}.
-
-        In fact, we have made the (opinioned) choice to:
-
-        * Return the sliced arrays from `.split(...)`, while scikit-learn CV Splitters return train and test indices of
-            the split.
-        * Require to pass the time series as input to `.split(...)` method, while scikit-learn CV Splitters require
-            to provide only `X, y, groups` to `.split(...)`.
-        * Such time series is used to generate the boolean masks with which we slice the original arrays into train and
-            test for each split.
-
-* Considering the above choices, we also provide a scikit-learn compatible splitter: [`TimeBasedCVSplitter`](api/sklearn.md#timebasedcv.sklearn.TimeBasedCVSplitter){:target="_blank"}.
-    Considering the signature that `.split(...)` requires and the fact that CV Splitters need to know a priori the
-    number of splits, `TimeBasedCVSplitter` is initialized with the time series containing the time information used
-    to generate the train and test indices of each split.
-
-### Dataframe and array agnostic
-
-* Thanks to [Narwhals](https://narwhals-dev.github.io/narwhals/){:target="_blank"}, `TimeBasedSplit` works out of the
-    box with `pandas`, `polars`, `pyarrow` and any other dataframe library supported by Narwhals.
-* Thanks to the array API, `TimeBasedSplit` works out of the box with `numpy`, `dask.array` and any other array library
-    that support slicing _à la_ numpy.
-
-## Installation 💻
-
-TL;DR:
+## Installation
 
 ```bash
 python -m pip install timebasedcv
 ```
 
-For further information, please refer to the dedicated [installation](installation.md) section.
+The package is on [PyPI](https://pypi.org/project/timebasedcv/){:target="_blank"}. It is a pure Python library: there is
+nothing to compile, and it operates on all platforms with Python 3.10 or later.
 
-## Getting Started 🏃
+It has two dependencies, and `pip` installs them for you:
 
-Please refer to the dedicated [getting started](user-guide/getting-started.md) section.
+* [narwhals](https://narwhals-dev.github.io/narwhals/){:target="_blank"} 2.0.0 or later, to support many dataframe
+    libraries.
+* [python-dateutil](https://dateutil.readthedocs.io/en/stable/){:target="_blank"} 2.8.2 or later, to calculate dates.
 
-## Contributing ✌️
+`pip` does not install the dataframe and array libraries. Install the libraries that you use.
 
-Please refer to the dedicated [contributing guidelines](contribute.md) section.
+[`TimeBasedCVSplitter`][timebasedcv.sklearn.TimeBasedCVSplitter] also needs
+[scikit-learn](https://scikit-learn.org/stable/){:target="_blank"} 1.0.2 or later:
 
-## License 👀
+```bash
+python -m pip install "timebasedcv[scikit-learn]"
+```
 
-The project has a [MIT Licence](https://github.com/FBruzzesi/timebasedcv/blob/main/LICENSE).
+## Find the correct page
+
+| Your goal | Section |
+|---|---|
+| Learn the library, step by step | [Tutorials](tutorial/index.md). Start with [Your first time-based cross validation](tutorial/first-cross-validation.md) |
+| Do a specific task | [How-to guides](how-to/index.md), for example [Tune a scikit-learn model](how-to/scikit-learn.md) |
+| Find a parameter, a type or a method | [Reference](api/index.md), for example [Parameters](api/parameters.md) |
+| Understand how the library operates | [Explanation](explanation/index.md), for example [How splits are made](explanation/how-splits-are-made.md) |
+
+## License
+
+The project has an [MIT License](https://github.com/FBruzzesi/timebasedcv/blob/main/LICENSE){:target="_blank"}.

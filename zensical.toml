@@ -14,26 +14,51 @@ edit_uri = "edit/main/docs"
 # Configuration
 use_directory_urls = true
 watch = ["src"]
+extra_css = ["css/extra.css"]
 
 nav = [
-  { "Home" = [{ "Home" = "index.md" }, { "Installation" = "installation.md" }, { "Contributing" = "contribute.md" }] },
-  { "User Guide" = [{ "Home" = "user-guide/index.md" }, { "Getting started" = "user-guide/getting-started.md" }, { "Advanced features" = "user-guide/advanced.md" }, { "Scikit-learn component" = "user-guide/scikit-learn.md" }] },
-  { "API Reference" = ["api/index.md", "api/timebasedcv.md", "api/core.md", "api/sklearn.md", "api/splitstate.md"] },
+  { "Home" = "index.md" },
+  { "Tutorials" = [
+    "tutorial/index.md",
+    { "Your first cross validation" = "tutorial/first-cross-validation.md" },
+    { "Compare rolling and expanding windows" = "tutorial/compare-windows.md" },
+    { "Tune and test a forecast model" = "tutorial/tune-and-test.md" },
+  ] },
+  { "How-to guides" = [
+    "how-to/index.md",
+    { "Tune a scikit-learn model" = "how-to/scikit-learn.md" },
+    { "Retrain only when necessary" = "how-to/retrain.md" },
+    { "Use the most recent splits" = "how-to/recent-splits.md" },
+    { "Set the period" = "how-to/period-bounds.md" },
+    { "Remove empty splits" = "how-to/empty-splits.md" },
+  ] },
+  { "Reference" = [
+    "api/index.md",
+    { "Parameters" = "api/parameters.md" },
+    { "Supported inputs" = "api/supported-inputs.md" },
+    "api/timebasedcv.md",
+    "api/core.md",
+    "api/sklearn.md",
+    "api/splitstate.md",
+  ] },
+  { "Explanation" = [
+    "explanation/index.md",
+    { "Why split by time" = "explanation/why-time-based.md" },
+    { "How splits are made" = "explanation/how-splits-are-made.md" },
+    { "Differences from scikit-learn" = "explanation/scikit-learn-differences.md" },
+    { "Time zones and clock changes" = "explanation/time-zones.md" },
+  ] },
+  { "Contribute" = "contribute.md" },
 ]
 
 [project.theme]
-name = "material"
-# "classic" keeps the Material for MkDocs look; drop this line for Zensical's "modern" variant
-variant = "classic"
-font = false
 logo = "img/timebasedcv-logo.png"
 favicon = "img/timebasedcv-logo.png"
 features = [
-  "navigation.tabs",
-  "navigation.tabs.sticky",
-  "navigation.expand",
   "navigation.path",
   "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
   "navigation.footer",
   "navigation.top",
   "navigation.tracking",
@@ -42,39 +67,54 @@ features = [
   "content.action.view",
   "content.code.annotate",
   "content.code.copy",
+  "content.footnote.tooltips",
   "content.tooltips",
   "content.tabs.link",
 
   "search.highlight",
-
-  "toc.follow",
 ]
+
+[project.theme.font]
+text = "Inter"
+code = "JetBrains Mono"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
-primary = "teal"
-accent = "deep-orange"
-toggle.icon = "material/lightbulb"
+toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
-primary = "teal"
-accent = "deep-orange"
-toggle.icon = "material/lightbulb-outline"
+toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
 # Plugins
 [project.plugins.search]
 separator = '[\s\-,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|(?!\b)(?=[A-Z][a-z])'
 
+# Keeps the links to the pages before the Diátaxis structure
+[project.plugins.redirects.redirect_maps]
+"installation.md" = "index.md"
+"user-guide/index.md" = "index.md"
+"user-guide/getting-started.md" = "tutorial/first-cross-validation.md"
+"user-guide/advanced.md" = "explanation/how-splits-are-made.md"
+"user-guide/scikit-learn.md" = "how-to/scikit-learn.md"
+
+# Without this line, screen readers read HTML tags in the titles of the API links
+[project.plugins.autorefs]
+strip_title_tags = true
+
 [project.plugins.mkdocstrings]
 enable_inventory = true
 
 [project.plugins.mkdocstrings.handlers.python.options]
 line_length = 80
+show_root_heading = true
+show_root_full_path = false
+show_symbol_type_heading = true
+show_symbol_type_toc = true
 separate_signature = true
 show_overloads = false
 show_signature_annotations = true
@@ -110,7 +150,11 @@ permalink = true
 [project.markdown_extensions.pymdownx.details]
 [project.markdown_extensions.pymdownx.mark]
 [project.markdown_extensions.pymdownx.smartsymbols]
+# Runs the Python blocks that have `exec="yes"`
 [project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "python", class = "python", format = "markdown_exec.formatter", validator = "markdown_exec.validator" },
+]
 [project.markdown_extensions.pymdownx.tilde]
 
 [project.markdown_extensions.pymdownx.arithmatex]
@@ -120,7 +164,6 @@ generic = true
 smart_enable = "all"
 
 [project.markdown_extensions.pymdownx.highlight]
-anchor_linenums = true
 
 [project.markdown_extensions.pymdownx.magiclink]
 repo_url_shorthand = true

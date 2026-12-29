@@ -1,5 +1,5 @@
 # pyright: reportInvalidTypeVarUse=false
-# The rule asks for an overload without `start_dt`, but the default of `DateTimeLike` already covers that case.
+# The rule wants an overload without `start_dt`, but the default of `DateTimeLike` includes that case.
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -41,7 +41,7 @@ _DELTA_FACTORIES: Final[dict[FrequencyUnit, Callable[[int], relativedelta]]] = {
     "days": lambda value: relativedelta(days=value),
     "seconds": lambda value: relativedelta(seconds=value),
     "microseconds": lambda value: relativedelta(microseconds=value),
-    # `relativedelta` has no `milliseconds` parameter, so it has to be expressed in microseconds.
+    # `relativedelta` has no `milliseconds` parameter, so convert the value to microseconds.
     "milliseconds": lambda value: relativedelta(microseconds=value * _MILLISECONDS_PER_MICROSECOND),
     "minutes": lambda value: relativedelta(minutes=value),
     "hours": lambda value: relativedelta(hours=value),
@@ -49,16 +49,16 @@ _DELTA_FACTORIES: Final[dict[FrequencyUnit, Callable[[int], relativedelta]]] = {
     "months": lambda value: relativedelta(months=value),
     "years": lambda value: relativedelta(years=value),
 }
-"""Maps each `FrequencyUnit` to a factory building the corresponding `relativedelta`.
+"""The function that makes the `relativedelta` of each `FrequencyUnit`.
 
-Written out as type checkers cannot verify `relativedelta(**{frequency: value})`.
+Type checkers cannot verify `relativedelta(**{frequency: value})`, so this dictionary contains each function.
 """
 
 _SUB_DAILY_FREQUENCIES: Final[frozenset[FrequencyUnit]] = frozenset(
     {"hours", "minutes", "seconds", "milliseconds", "microseconds"}
 )
 
-# One TypeVar per array, so that the type of each one is preserved.
+# One TypeVar for each array, to keep the type of each array.
 _ArrayT1 = TypeVar("_ArrayT1", bound="IntoArray")
 _ArrayT2 = TypeVar("_ArrayT2", bound="IntoArray")
 _ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
@@ -67,68 +67,53 @@ _DateT = TypeVar("_DateT", bound=date)
 
 
 def _to_exclusive_end(inclusive_end: _DateT) -> _DateT:
-    """Return the next day for a plain `date`, else the next microsecond."""
+    """Return the next day for a plain `date`, or the next microsecond for a `datetime`."""
     if isinstance(inclusive_end, datetime):
-        # Addition resets `fold`, which marks the second pass of a repeated hour.
+        # Addition removes `fold`, which identifies the second occurrence of a repeated hour.
         return (inclusive_end + relativedelta(microseconds=1)).replace(fold=inclusive_end.fold)
     return inclusive_end + relativedelta(days=1)
 
 
 class _CoreTimeBasedSplit:
-    """Base class for time based splits. This class is not meant to be used directly.
+    """Base class for time-based splits. Do not use this class directly.
 
-    `_CoreTimeBasedSplit` implements all the logics to set up a time based splits class.
-
-    In particular it implements `_splits_from_period` which is used to generate splits from a given time period (from
-    start to end dates) from the given arguments of the class (frequency, train_size, forecast_horizon, gap, stride and
-    window type).
+    This class keeps the parameters and validates them. Its `_splits_from_period` method makes the splits between the
+    start and the end of a period.
 
     Arguments:
-        frequency: The frequency (or time unit) of the time series. Must be one of "days", "seconds", "microseconds",
-            "milliseconds", "minutes", "hours", "weeks", "months" or "years". Each maps to an offset built with
-            `relativedelta` from the python `dateutil` library. Note that `relativedelta` has no `milliseconds`
-            argument, so that unit is expressed as the equivalent number of microseconds.
-        train_size: Defines the minimum number of time units required to be in the train set.
-        forecast_horizon: Specifies the number of time units to forecast.
-        gap: Sets the number of time units to skip between the end of the train set and the start of the forecast set.
-        stride: How many time unit to move forward after each split. If `None` (or set to 0), the stride is equal to the
-            `forecast_horizon` quantity.
-        window: The type of window to use, either "rolling" or "expanding".
-        mode: Determines in which orders the splits are generated, either "forward" (start to end) or "backward"
-            (end to start).
+        frequency: The time unit. Must be one of "days", "seconds", "microseconds", "milliseconds", "minutes", "hours",
+            "weeks", "months" or "years".
+        train_size: The minimum number of time units in the train set.
+        forecast_horizon: The number of time units in the forecast set.
+        gap: The number of time units between the end of the train set and the start of the forecast set.
+        stride: The number of time units between two splits. `None` and 0 use the value of `forecast_horizon`.
+        window: The type of window, "rolling" or "expanding".
+        mode: The direction of the splits, "forward" (start to end) or "backward" (end to start).
 
     Raises:
         ValueError:
-            * If `frequency` is not one of "days", "seconds", "microseconds", "milliseconds", "minutes", "hours",
-            "weeks", "months" or "years".
-            * If `window` is not one of "rolling" or "expanding".
-            * If `mode` is not one of "forward" or "backward"
-            * If `gap` or `stride` is negative, or `train_size` or `forecast_horizon` are not strictly positive.
+            - If `frequency`, `window` or `mode` is not one of the permitted values.
+            - If `gap` or `stride` is negative.
+            - If `train_size` or `forecast_horizon` is not 1 or more.
+        TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` is not an `int`.
 
-        TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` are not of type `int`.
-
-    Although `_CoreTimeBasedSplit` is not meant to be used directly, it can be used as a template to create new time
-    based splits classes.
+    You can use this class as a base for your own splitter.
 
     Examples:
-        ```python
-        from timebasedcv.core import _CoreTimeBasedSplit
-
-
-        class MyTimeBasedSplit(_CoreTimeBasedSplit):
-            ...
-
-            def split(self, X, timeseries):
-                # Implement the split method to return a generator
-
-                for split in self._splits_from_period(timeseries.min(), timeseries.max()):
-                    # Do something with the split to compute the train and forecast sets
-                    ...
-                    yield X_train, y_test
-        ```
+        >>> from datetime import date
+        >>> from timebasedcv.core import _CoreTimeBasedSplit
+        >>> class DatesSplit(_CoreTimeBasedSplit):
+        ...     def split(self, start, end):
+        ...         for state in self._splits_from_period(start, end):
+        ...             yield state.train_start, state.forecast_start
+        >>> splitter = DatesSplit(frequency="days", train_size=10, forecast_horizon=5)
+        >>> for train_start, forecast_start in splitter.split(date(2023, 1, 1), date(2023, 1, 20)):
+        ...     print(f"Train from {train_start}, forecast from {forecast_start}")
+        Train from 2023-01-01, forecast from 2023-01-11
+        Train from 2023-01-06, forecast from 2023-01-16
     """
 
-    # Declared as pyright would otherwise infer `str` for the `Literal` unions.
+    # Without these declarations, pyright infers `str` for the `Literal` types.
     frequency_: FrequencyUnit
     train_size_: int
     forecast_horizon_: int
@@ -159,7 +144,7 @@ class _CoreTimeBasedSplit:
         self._validate_arguments()
 
     def _validate_arguments(self: Self) -> None:
-        """Post init used to validate the TimeSpacedSplit attributes."""
+        """Validate the parameters of the splitter."""
         # Validate frequency
         if self.frequency_ not in _frequency_values:
             msg = f"`frequency` must be one of {_frequency_values}. Found {self.frequency_}"
@@ -203,7 +188,7 @@ class _CoreTimeBasedSplit:
         return self.__class__.__name__
 
     def __repr__(self: Self) -> str:
-        """Show the class name and one setting per line."""
+        """Show the class name and one parameter on each line."""
         setting_names = (
             "frequency_",
             "train_size_",
@@ -218,22 +203,22 @@ class _CoreTimeBasedSplit:
 
     @property
     def train_delta(self: Self) -> relativedelta:
-        """Returns the `relativedelta` object corresponding to the `train_size`."""
+        """Return the `relativedelta` of `train_size`."""
         return _DELTA_FACTORIES[self.frequency_](self.train_size_)
 
     @property
     def forecast_delta(self: Self) -> relativedelta:
-        """Returns the `relativedelta` object corresponding to the `forecast_horizon`."""
+        """Return the `relativedelta` of `forecast_horizon`."""
         return _DELTA_FACTORIES[self.frequency_](self.forecast_horizon_)
 
     @property
     def gap_delta(self: Self) -> relativedelta:
-        """Returns the `relativedelta` object corresponding to the `gap` and `frequency`."""
+        """Return the `relativedelta` of `gap`."""
         return _DELTA_FACTORIES[self.frequency_](self.gap_)
 
     @property
     def stride_delta(self: Self) -> relativedelta:
-        """Returns the `relativedelta` object corresponding to `stride`."""
+        """Return the `relativedelta` of `stride`."""
         return _DELTA_FACTORIES[self.frequency_](self.stride_)
 
     def _splits_from_period(
@@ -241,23 +226,22 @@ class _CoreTimeBasedSplit:
         time_start: date,
         time_end: date,
     ) -> Generator[SplitState[date], None, None]:
-        """Generate splits from `time_start` to `time_end` based on the parameters passed to the class instance.
+        """Make the splits between `time_start` and `time_end`.
 
-        This is the core iteration that generates splits. It is used by the `split` method to generate splits from the
-        time series.
+        The `split` and `n_splits_of` methods use this method.
 
         Arguments:
-            time_start: The start of the time period (included).
-            time_end: The end of the time period (included).
+            time_start: The start of the period (included).
+            time_end: The end of the period (included).
 
         Returns:
-            A generator of `SplitState` instances.
+            A generator of `SplitState` objects.
         """
         if time_start >= time_end:
             msg = "`time_start` must be before `time_end`."
             raise ValueError(msg)
 
-        # Adding hours to a `date` returns a `datetime`, and a split cannot mix the two.
+        # A `date` plus some hours is a `datetime`, and a split cannot contain the two types.
         if self.frequency_ in _SUB_DAILY_FREQUENCIES:
             time_start, time_end = bounds_to_datetime(time_start, time_end)
 
@@ -285,8 +269,8 @@ class _CoreTimeBasedSplit:
             train_end = forecast_start + gap_delta
             train_start = train_end + train_delta if is_rolling_window else time_start
 
-        # A rolling window keeps its size by construction. Checking it would stop too early when months are clipped to
-        # their last day, as that makes the train period a few days shorter than `train_delta`.
+        # Do not check the size of a rolling window, because it is constant. Short months can make the train period some
+        # days shorter than `train_delta`, and a check would then stop the loop too early.
         while (
             (forecast_start <= time_end)
             and (train_start >= time_start)
@@ -294,7 +278,7 @@ class _CoreTimeBasedSplit:
         ):
             yield SplitState(train_start, train_end, forecast_start, forecast_end)
 
-            # Update state values
+            # Move to the next split
             train_start = train_start + stride_delta if is_rolling_window else train_start
             train_end = train_end + stride_delta
             forecast_start = forecast_start + stride_delta
@@ -307,23 +291,23 @@ class _CoreTimeBasedSplit:
         start_dt: DateTimeLike | None = None,
         end_dt: DateTimeLike | None = None,
     ) -> int:
-        """Returns the number of splits that can be generated from `time_series`.
+        """Return the number of splits in a period.
+
+        Give `time_series`, or the two bounds, or all of them.
 
         Arguments:
-            time_series: The series to infer the period from. Any eager series narwhals supports, or a `numpy`/`dask`
-                array of datetimes.
-            start_dt: The start date and time of the time series (included). If not provided, it will be inferred from
-                `time_series`.
-            end_dt: The end date and time of the time series (included). If not provided, it will be inferred from
-                `time_series`.
+            time_series: The dates or datetimes of the samples. The type can be a series that narwhals supports, or a
+                `numpy` or `dask` array.
+            start_dt: The start of the period (included). The default is `time_series.min()`.
+            end_dt: The end of the period (included). The default is `time_series.max()`.
 
         Returns:
-            The number of splits that can be generated from the given time series.
+            The number of splits.
 
         Raises:
             ValueError:
-                - If both `start_dt` and `end_dt` are provided and `start_dt` is greater than or equal to `end_dt`.
-                - If neither `time_series` nor (`start_dt`, `end_dt`) pair is provided.
+                - If `start_dt` is not earlier than `end_dt`.
+                - If `time_series` is missing and one of the two bounds is also missing.
         """
         time_start: date
         time_end: date
@@ -348,37 +332,22 @@ class _CoreTimeBasedSplit:
 
 
 class TimeBasedSplit(_CoreTimeBasedSplit):
-    """`TimeBasedSplit` generates splits based on time periods, independently from the number of samples in each split.
+    """Split data by time period. The number of samples has no effect on the dates of the splits.
 
-    It inherits from [`_CoreTimeBasedSplit`][timebasedcv.core._CoreTimeBasedSplit] and it only implements the `.split()`
-    method and logic.
+    !!! warning "Do not use this class with scikit-learn"
 
-    !!! warning "Differences with scikit-learn"
+        `TimeBasedSplit.split` returns the data and not the indices, and it needs the time series as input. For
+        scikit-learn, use [`TimeBasedCVSplitter`][timebasedcv.sklearn.TimeBasedCVSplitter].
 
-        `TimeBasedSplit` is **not** compatible with
-        [scikit-learn CV Splitters](https://scikit-learn.org/stable/common_pitfalls.html#id3){:target="_blank"}.
+    These examples show the effect of the parameters. The symbols are:
 
-        In fact, we have made the (opinioned) choice to:
+    - `=` : one unit of the train set
+    - `*` : one unit of the forecast set
+    - `/` : one unit of the gap
+    - `>` : one unit of the stride. An expanding train set includes these units.
 
-        * Return the sliced arrays from `.split(...)`, while scikit-learn CV Splitters return train and test indices of
-            the split.
-        * Require to pass the time series as input to `.split(...)` method, while scikit-learn CV Splitters require to
-            provide only `X, y, groups` to `.split(...)`.
-        * Such time series is used to generate the boolean masks with which we slice the original arrays into train and
-            test for each split.
-
-        If you are looking for a class compatible with scikit-learn, check out our
-        [`TimeBasedCVSplitter`][timebasedcv.sklearn.TimeBasedCVSplitter] in the `timebasedcv.sklearn` module.
-
-    A few examples on how splits are generated given the parameters. Let:
-
-    - `=` : train period unit
-    - `*` : forecast period unit
-    - `/` : gap period unit
-    - `>` : stride period unit (absorbed in `=` if `window="expanding"`)
-
-    Recall also that if `stride` is not provided, it is set to `forecast_horizon`:
-    ```
+    If you do not set `stride`, it is equal to `forecast_horizon`:
+    ```text
     train_size, forecast_horizon, gap, stride, window = (4, 3, 0, None, "rolling")
     | ======= *****               |
     | >>>>> ======= *****         |
@@ -386,7 +355,6 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
     |             >>>>> ======= * |
 
     train_size, forecast_horizon, gap, stride, window = (4, 3, 2, 2, "rolling")
-
     | ======= /// *****           |
     | >>> ======= /// *****       |
     |     >>> ======= /// *****   |
@@ -400,102 +368,46 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
     ```
 
     Arguments:
-        frequency: The frequency (or time unit) of the time series. Must be one of "days", "seconds", "microseconds",
-            "milliseconds", "minutes", "hours", "weeks", "months" or "years". Each maps to an offset built with
-            `relativedelta` from the python `dateutil` library. Note that `relativedelta` has no `milliseconds`
-            argument, so that unit is expressed as the equivalent number of microseconds.
-        train_size: Defines the minimum number of time units required to be in the train set.
-        forecast_horizon: Specifies the number of time units to forecast.
-        gap: Sets the number of time units to skip between the end of the train set and the start of the forecast set.
-        stride: How many time unit to move forward after each split. If `None` (or set to 0), the stride is equal to the
-            `forecast_horizon` quantity.
-        window: The type of window to use, either "rolling" or "expanding".
-        mode: Determines in which orders the splits are generated, either "forward" (start to end) or "backward"
-            (end to start).
+        frequency: The time unit. Must be one of "days", "seconds", "microseconds", "milliseconds", "minutes", "hours",
+            "weeks", "months" or "years".
+        train_size: The minimum number of time units in the train set.
+        forecast_horizon: The number of time units in the forecast set.
+        gap: The number of time units between the end of the train set and the start of the forecast set.
+        stride: The number of time units between two splits. `None` and 0 use the value of `forecast_horizon`.
+        window: The type of window, "rolling" or "expanding".
+        mode: The direction of the splits, "forward" (start to end) or "backward" (end to start).
 
     Raises:
         ValueError:
-            * If `frequency` is not one of "days", "seconds", "microseconds", "milliseconds", "minutes", "hours",
-            "weeks", "months" or "years".
-            * If `window` is not one of "rolling" or "expanding".
-            * If `mode` is not one of "forward" or "backward"
-            * If `gap` or `stride` is negative, or `train_size` or `forecast_horizon` are not strictly positive.
-
-        TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` are not of type `int`.
-
+            - If `frequency`, `window` or `mode` is not one of the permitted values.
+            - If `gap` or `stride` is negative.
+            - If `train_size` or `forecast_horizon` is not 1 or more.
+        TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` is not an `int`.
 
     Examples:
-        ```python
-        # Let's first generate some data
-        import pandas as pd
-        import numpy as np
-
-        RNG = np.random.default_rng(seed=42)
-
-        dates = pd.Series(pd.date_range("2023-01-01", "2023-01-31", freq="D"))
-        size = len(dates)
-
-        df = (
-            pd.concat(
-                [
-                    pd.DataFrame(
-                        {
-                            "time": pd.date_range(start, end, periods=_size, inclusive="left"),
-                            "a": RNG.normal(size=_size - 1),
-                            "b": RNG.normal(size=_size - 1),
-                        }
-                    )
-                    for start, end, _size in zip(
-                        dates[:-1],
-                        dates[1:],
-                        RNG.integers(2, 24, size - 1),
-                    )
-                ]
-            )
-            .reset_index(drop=True)
-            .assign(y=lambda t: t[["a", "b"]].sum(axis=1) + RNG.normal(size=t.shape[0]) / 25)
-        )
-
-        df.set_index("time").resample("D").agg(count=("y", np.size)).head(5)
-        ```
-
-        ```terminal
-                    count
-        time
-        2023-01-01      2
-        2023-01-02     18
-        2023-01-03     15
-        2023-01-04     10
-        2023-01-05     10
-        ```
-
-        Now let's run split the data with the provided `TimeBasedSplit` instance:
-
-        ```py
-        from timebasedcv import TimeBasedSplit
-
-
-        tbs = TimeBasedSplit(
-            frequency="days", train_size=10, forecast_horizon=5, gap=1, stride=3
-        )
-        X, y, time_series = df.loc[:, ["a", "b"]], df["y"], df["time"]
-
-        for X_train, X_forecast, y_train, y_forecast in tbs.split(
-            X, y, time_series=time_series
-        ):
-            print(f"Train: {X_train.shape}, Forecast: {X_forecast.shape}")
-        ```
-
-        ```terminal
-        Train: (100, 2), Forecast: (51, 2)
-        Train: (114, 2), Forecast: (50, 2)
-        ...
-        Train: (124, 2), Forecast: (40, 2)
-        Train: (137, 2), Forecast: (22, 2)
-        ```
+        >>> import numpy as np
+        >>> import pandas as pd
+        >>> import polars as pl
+        >>> import pyarrow as pa
+        >>> from timebasedcv import TimeBasedSplit
+        >>> time = np.arange("2023-01-01", "2023-01-23", dtype="datetime64[D]").astype("datetime64[us]")
+        >>> data = {"time": time, "a": np.arange(len(time))}
+        >>> splitter = TimeBasedSplit(frequency="days", train_size=10, forecast_horizon=5, gap=1)
+        >>> for df in (pd.DataFrame(data), pl.DataFrame(data), pa.table(data)):
+        ...     for train, forecast in splitter.split(df, time_series=df["time"]):
+        ...         print(f"{type(df).__module__.split('.')[0]}: train {train.shape}, forecast {forecast.shape}")
+        pandas: train (10, 2), forecast (5, 2)
+        pandas: train (10, 2), forecast (5, 2)
+        pandas: train (10, 2), forecast (1, 2)
+        polars: train (10, 2), forecast (5, 2)
+        polars: train (10, 2), forecast (5, 2)
+        polars: train (10, 2), forecast (1, 2)
+        pyarrow: train (10, 2), forecast (5, 2)
+        pyarrow: train (10, 2), forecast (5, 2)
+        pyarrow: train (10, 2), forecast (1, 2)
     """
 
-    # The types of up to 3 arrays are preserved. A variadic signature cannot express more.
+    # These overloads keep the types of a maximum of 3 arrays. A signature with `*arrays` cannot keep more.
     @overload
     def split(
         self: Self,
@@ -622,54 +534,37 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
         end_dt: date | None = None,
         return_splitstate: bool = False,
     ) -> Generator[tuple[IntoArray, ...] | tuple[tuple[IntoArray, ...], SplitState[Any]], None, None]:
-        """Returns a generator of split arrays based on the `time_series`.
+        """Split the arrays into train and forecast sets.
 
-        The `time_series` argument is split on split state values to create boolean masks for training - from train_
-        start (included) to train_end (excluded) - and forecast - from forecast_start (included) to forecast_end
-        (excluded). These masks are then used to index the arrays passed as arguments.
+        For each split, the train set contains the samples from `train_start` (included) to `train_end` (not included).
+        The forecast set contains the samples from `forecast_start` (included) to `forecast_end` (not included).
 
-        The `start_dt` and `end_dt` arguments can be used to specify the start and end of the time period. If provided,
-        they are used in place of the `time_series.min()` and `time_series.max()` respectively. Both ends are included.
-        Samples after `end_dt` are never selected, even if `forecast_end` of the split state is later.
-
-        This is useful because the series does not necessarily starts from the first date and/or terminates in the last
-        date of the time period of interest.
-
-        The `return_splitstate` argument can be used to return the `SplitState` instance for each split. This can be
-        useful if a particular logic has to be applied only on specific cases (e.g. if first day of the week, then
-        retrain a model).
-
-        By returning the split state, the user has the freedom and flexibility to apply any logic.
+        Use `start_dt` and `end_dt` if the period is different from the period of the data. This method never selects a
+        sample that is later than `end_dt`, also when `forecast_end` is later.
 
         Arguments:
-            *arrays: The arrays to split. Must have the same length as `time_series`. Dataframes and series, including
-                `time_series`, must all come from the same library, and so must arrays. For example, `numpy` arrays can
-                be combined with `pandas` dataframes, but not with `dask` arrays.
-            time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not
-                required to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted,
-                as is a `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`,
-                elementwise comparison against a date-like scalar, and `&` between the resulting masks.
-            start_dt: The start of the time period (included). If provided, it is used in place of `time_series.min()`.
-            end_dt: The end of the time period (included). If provided, it is used in place of `time_series.max()`.
-            return_splitstate: Whether to return the `SplitState` instance for each split.
-
-                - If True, the generator yields tuples of the form `(train_forecast_arrays, split_state)`, where
-                `train_forecast_arrays` is a tuple of arrays containing the training and forecast data, and
-                `split_state` is a `SplitState` instance representing the current split.
-                - If False, the generator yields tuples of the form `train_forecast_arrays`.
+            *arrays: The data to split. Each input must have the same length as `time_series`. All the dataframes and
+                series, with `time_series`, must come from one library. All the arrays must also come from one library.
+                For example, you can use `numpy` with `pandas`, but not with `dask`.
+            time_series: The date or datetime of each sample, in one dimension. It is not necessary to sort it. The type
+                can be a `pandas`, `polars` or `pyarrow` series, or a `numpy` or `dask` array. Other types must have
+                `.min()`, `.max()` and `.shape`. They must also support comparison with a date, and `&` between the
+                masks.
+            start_dt: The start of the period (included). The default is `time_series.min()`.
+            end_dt: The end of the period (included). The default is `time_series.max()`.
+            return_splitstate: If True, also return the `SplitState` of each split. Use it when your code needs the
+                dates of the split, for example to train a model only one time each week.
 
         Returns:
-            A generator of tuples of arrays containing the training and forecast data.
-                Each tuple corresponds to a split generated by the `TimeBasedSplit` instance. If `return_splitstate` is
-                True, each tuple is of the form `(train_forecast_arrays, split_state)`, othersiwe it is of the form
-                `train_forecast_arrays`.
+            A generator with one tuple for each split. The tuple contains the train part and the forecast part of each
+                input. If `return_splitstate` is True, the generator returns `(tuple, split_state)`.
 
         Raises:
             ValueError:
-                - If no arrays are provided as input.
-                - If the arrays provided have different lengths.
-                - If the length of the time series does not match the length of the arrays.
-            TypeError: If dataframes and series, or arrays, come from different libraries.
+                - If there are no arrays.
+                - If the arrays and the time series do not have the same length.
+                - If the time series does not have one dimension.
+            TypeError: If the dataframes and series, or the arrays, come from different libraries.
         """
         n_arrays = len(arrays)
         if n_arrays == 0:
@@ -697,7 +592,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
         loaded_time_series = load_if_dask(wrapped_time_series)
         time_start, time_end = period_bounds(loaded_time_series, start_dt, end_dt)
-        if self.frequency_ in _SUB_DAILY_FREQUENCIES:  # `min` below needs the type the splits have.
+        if self.frequency_ in _SUB_DAILY_FREQUENCIES:  # `min` below needs the type of the splits.
             time_start, time_end = bounds_to_datetime(time_start, time_end)
         exclusive_end = _to_exclusive_end(time_end)
 
@@ -720,7 +615,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
 
 
 class ExpandingTimeSplit(TimeBasedSplit):
-    """Alias for `TimeBasedSplit(..., window="expanding")`."""
+    """`TimeBasedSplit` with `window="expanding"`."""
 
     def __init__(
         self: Self,
@@ -744,7 +639,7 @@ class ExpandingTimeSplit(TimeBasedSplit):
 
 
 class RollingTimeSplit(TimeBasedSplit):
-    """Alias for `TimeBasedSplit(..., window="rolling")`."""
+    """`TimeBasedSplit` with `window="rolling"`."""
 
     def __init__(
         self: Self,

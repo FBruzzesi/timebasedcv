@@ -65,7 +65,7 @@ def test_splitstate_valid(  # noqa: PLR0913, PLR0917
     expected_gap_len: relativedelta,
     expected_total_len: relativedelta,
 ) -> None:
-    """Test the SplitState class with different input values types."""
+    """Test the SplitState class with different types of dates."""
     split_state = SplitState(
         train_start=train_start,
         train_end=train_end,
@@ -98,8 +98,8 @@ def test_splitstate_invalid(
     train_start: DateTimeValue | str,
     context: AbstractContextManager[object],
 ) -> None:
-    """Test the SplitState class with mixed input values types or unordered datetypes."""
-    # `dict[str, Any]` on purpose: `train_start` is deliberately mistyped, which is what the runtime validation rejects.
+    """Test the SplitState class with mixed types, or with dates in the incorrect order."""
+    # Use `dict[str, Any]`, because `train_start` has an incorrect type. The runtime validation must reject it.
     kwargs: dict[str, Any] = {
         "train_start": train_start,
         "train_end": datetime(2023, 1, 31),
@@ -111,7 +111,7 @@ def test_splitstate_invalid(
 
 
 def test_splitstate_pickle_and_copy() -> None:
-    """A `SplitState` can be sent to another process and copied, despite being frozen and slotted."""
+    """You can pickle and copy a `SplitState`, although it is frozen and has slots."""
     split_state = SplitState(date(2023, 1, 1), date(2023, 1, 31), date(2023, 2, 1), date(2023, 2, 28))
 
     assert pickle.loads(pickle.dumps(split_state)) == split_state  # noqa: S301

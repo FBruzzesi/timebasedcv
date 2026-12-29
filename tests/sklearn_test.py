@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 RNG = np.random.default_rng(seed=42)
 SIZE = 10
 
-# Define a fix set of valid arguments
+# A set of valid arguments
 
 
 err_msg_shape = "Invalid shape: "
@@ -46,7 +46,7 @@ def test_cv_splitter(valid_kwargs: CvKwargs, generate_test_data: GeneratedTestDa
         "positive": [True, False],
     }
 
-    # scikit-learn ships no type information, so `fit` is untyped.
+    # scikit-learn has no type information, so `fit` has no types.
     random_search_cv = RandomizedSearchCV(
         estimator=Ridge(),
         param_distributions=param_grid,
@@ -60,7 +60,7 @@ def test_cv_splitter(valid_kwargs: CvKwargs, generate_test_data: GeneratedTestDa
 def test_cv_splitter_infers_bounds(
     base_kwargs: CvKwargs, array_constructor: ArrayConstructor, generate_test_data: GeneratedTestData
 ) -> None:
-    """The bounds of a numpy or dask time series are inferred when not given."""
+    """The splitter finds the bounds in a numpy or dask time series if you do not give them."""
     _, _, time_series, X, _ = generate_test_data
     cv = TimeBasedCVSplitter(time_series=array_constructor(time_series), **base_kwargs)
 
@@ -93,7 +93,7 @@ def test_cv_splitter_validate_split(
 
 
 def test_cv_splitter_validates_shape_only_arrays() -> None:
-    """Arrays with a `shape` but no `__getitem__`, such as `scipy.sparse.coo_matrix`, are length-checked too."""
+    """The splitter checks the length of arrays with a `shape` and no index, for example `scipy.sparse.coo_matrix`."""
 
     class ShapeOnly:
         shape = (SIZE + 1, 2)
@@ -113,13 +113,13 @@ def test_cv_splitter_validates_shape_only_arrays() -> None:
     ],
 )
 def test_cv_splitter_validates_length(array: object, context: AbstractContextManager[object]) -> None:
-    """Lists have no `shape`, so their `len()` is checked. Zero-dimensional arrays have no length at all."""
+    """The splitter checks the `len()` of lists, which have no `shape`. Arrays without dimensions have no length."""
     with context:
         TimeBasedCVSplitter._validate_split_args(size=SIZE, X=array)
 
 
 def test_cv_splitter_prefers_shape_over_len() -> None:
-    """Scipy sparse matrices have a `shape` but raise on `len()`."""
+    """Scipy sparse matrices have a `shape`, but `len()` fails for them."""
 
     class SparseLike:
         shape = (SIZE, 2)
@@ -132,7 +132,7 @@ def test_cv_splitter_prefers_shape_over_len() -> None:
 
 
 def test_cv_splitter_repr(base_kwargs: CvKwargs, generate_test_data: GeneratedTestData) -> None:
-    """The repr shows the actual settings."""
+    """The repr shows the settings."""
     start_dt, _, time_series, _, _ = generate_test_data
     kwargs: CvKwargs = {**base_kwargs, "mode": "backward"}
     result = repr(TimeBasedCVSplitter(time_series=time_series, start_dt=start_dt, **kwargs))
@@ -144,6 +144,6 @@ def test_cv_splitter_repr(base_kwargs: CvKwargs, generate_test_data: GeneratedTe
 
 
 def test_cv_splitter_rejects_zero_dimensional_time_series(base_kwargs: CvKwargs) -> None:
-    """A zero-dimensional time series has no length."""
+    """A time series without dimensions has no length."""
     with pytest.raises(TypeError, match="unsized"):
         TimeBasedCVSplitter(time_series=np.array("2023-01-01", dtype="datetime64[D]"), **base_kwargs)

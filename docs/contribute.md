@@ -1,94 +1,150 @@
-# Contributing 👏
+---
+icon: lucide/hammer
+---
 
-## Guidelines 💡
+# Contribute to the project
 
-We welcome contributions to the library! If you have a bug fix or new feature that you would like to contribute,
-please follow the steps below:
+This guide shows how to change the code or the docs, and how to send your change.
 
-1. Check the [existing issues](https://github.com/FBruzzesi/timebasedcv/issues){:target="_blank"} and/or
-    [open a new one](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"} to discuss the problem and
-    potential solutions.
-2. [Fork the repository](https://github.com/FBruzzesi/timebasedcv/fork){:target="_blank"} on GitHub.
-3. [Clone the repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository){:target="_blank"}
-    to your local machine.
-4. Create a new branch for your bug fix or feature.
-5. Make your changes and test them thoroughly, making sure that it passes all current tests.
-6. Commit your changes and push the branch to your fork.
-7. [Open a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request){:target="_blank"} on the main repository.
+You must have [uv](https://docs.astral.sh/uv/getting-started/installation/){:target="_blank"} and `make`. If you do not
+have `make`, copy the commands from the
+[Makefile](https://github.com/FBruzzesi/timebasedcv/blob/main/Makefile){:target="_blank"}.
 
-## Submitting Pull Requests 🎯
+## Prepare the change
 
-When submitting a pull request, please make sure that you've followed the steps above and that your code has been
-thoroughly tested. Also, be sure to include a brief summary of the changes you've made and a reference to any issues
-that your pull request resolves.
+### Open an issue
 
-## Code formatting 🚀
+Look for your problem in the
+[open issues](https://github.com/FBruzzesi/timebasedcv/issues){:target="_blank"}. If it is not there,
+[open an issue](https://github.com/FBruzzesi/timebasedcv/issues/new){:target="_blank"} and describe it.
 
-**timebasedcv** uses [ruff](https://docs.astral.sh/ruff/){:target="_blank"} for both formatting and linting.
-Specific settings are declared in the [pyproject.toml file](https://github.com/FBruzzesi/timebasedcv/blob/3ddead232c2243c8129f6b599b28e486bdd87b3b/pyproject.toml#L75){:target="_blank"}.
+### Make a branch
 
-To format the code, you can run the following commands:
+1. [Fork the repository](https://github.com/FBruzzesi/timebasedcv/fork){:target="_blank"}.
+2. [Clone your
+    fork](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository){:target="_blank"}
+    to your computer.
+3. Make a new branch.
 
-=== "with Make"
+### Install the hooks
 
-    ```bash
-    make lint
-    ```
-
-=== "without Make"
-
-    ```bash
-    uvx ruff version
-    uvx ruff format src tests
-    uvx ruff check src tests --fix
-    uvx ruff clean
-    ```
-
-As part of the checks on pull requests, it is checked whether the code follows those standards.
-To ensure that the standard is met, it is recommended to install [prek](https://prek.j178.dev/){:target="_blank"} to run pre-commit hooks:
+The hooks examine the format of the code at each commit:
 
 ```bash
-python -m pip install prek
-prek install
+uvx prek install
 ```
 
-## Testing 🧪
+## Change the code
 
-Once you are done with changes, you should:
+### Write the code and its tests
 
-- add tests for the new features in the `/tests` folder
-- make sure that new features do not break existing codebase by running tests:
+Make your change, and add tests to the `tests` folder.
 
-    === "with Make"
+### Format the code
 
-        ```bash
-        make test
-        ```
+Format and lint the code with [ruff](https://docs.astral.sh/ruff/){:target="_blank"}:
 
-    === "without Make"
+```bash
+make lint
+```
 
-        ```bash
-        pytest tests -n auto
-        ```
+### Run the tests
 
-## Docs 📑
+Run the tests and the docstring examples:
 
-The documentation is generated using [zensical](https://zensical.org/){:target="_blank"},
-the API part uses [mkdocstrings](https://mkdocstrings.github.io/){:target="_blank"}.
+```bash
+make test
+```
 
-To preview the documentation locally:
+### Check the types
 
-=== "with Make"
+Run the type checkers:
 
-    ```bash
-    make docs-serve
-    ```
+```bash
+make typing
+```
 
-=== "without Make"
+## Change the docs
 
-    ```bash
-    uv run --group docs zensical serve
-    ```
+The docs use [Zensical](https://zensical.org/){:target="_blank"}. Their structure is
+[Diátaxis](https://diataxis.fr/){:target="_blank"}: put each page in the tutorial, how-to, reference or explanation
+section.
 
-If a new feature or a breaking change is developed, then we suggest to update documentation in the `/docs` folder as
-well, in order to describe how this can be used from a user perspective.
+### Use simple language
+
+Write short sentences in the active voice. Use one term for each thing. We use the writing rules of
+[ASD-STE100](https://www.asd-ste100.org/){:target="_blank"} as a guide.
+
+### Run the examples
+
+To run an example during the build, add `exec="yes"` to its Python block. Do not write the output by hand:
+
+````markdown
+```python exec="yes" source="above" result="text" session="my-page"
+print("The build adds this output to the page")
+```
+````
+
+Blocks with the same `session` share their variables. To use the example data, include
+`docs/snippets/data.py:3:`. The `:3:` starts at line 3, and removes the `__future__` import from the page.
+
+The files in `docs/snippets` follow the same rules as the source code. `make lint` and `make typing` check them.
+
+### Add a plot
+
+Plots are static, so the pages stay small. Include `docs/snippets/show.py` at the top of the page, in a block without
+`source`. Then make a matplotlib figure in one block, and show it in the next block. Always describe the plot in `alt`,
+and do not refer to a color:
+
+````markdown
+```python exec="yes" html="yes" session="my-page"
+show(fig, alt="Bar plot of the number of samples for each day.")
+```
+````
+
+Some readers cannot see all the colors, so follow these rules:
+
+* Use the colors `C0` and `C1`. `show.py` sets them to a dark blue and an orange, which are different for all readers.
+* If two lines are near each other, use different markers or line styles also.
+* Write a name on an area, or put it in the legend.
+
+### Link to the API reference
+
+When you write the name of a class or a method, link it to its reference:
+
+```markdown
+[`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit]
+```
+
+The build fails if the name does not exist.
+
+### Add a page
+
+If you add a page, add it to `nav` in `zensical.toml`, and to the table in the `index.md` of its section. Start the page
+with an icon from [Lucide](https://lucide.dev/icons/){:target="_blank"}. The navigation shows it:
+
+```yaml
+---
+icon: lucide/rocket
+---
+```
+
+### Look at the result
+
+The docs need Python 3.11 or later. To see them in your browser:
+
+```bash
+make docs-serve
+```
+
+Then build the docs. This command fails if an example fails:
+
+```bash
+make docs-build
+```
+
+## Send the change
+
+Commit your change, and push the branch to your fork. Then [open a pull
+request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request){:target="_blank"}.
+Give a summary of the change, and a link to the issue.

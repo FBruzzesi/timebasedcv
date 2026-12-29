@@ -20,8 +20,8 @@ if tuple(int(re.sub(r"\D", "", v)) for v in sklearn_version.split(".")) < (1, 0,
     )
     raise ImportError(msg)
 else:  # pragma: no cover
-    # The public `BaseCrossValidator` would not save the suppression: its abstract `get_n_splits` is inferred to return
-    # `None`, so pyright rejects the override instead.
+    # The public `BaseCrossValidator` also needs a suppression. Pyright infers that its abstract `get_n_splits` returns
+    # `None`, and thus rejects the override.
     from sklearn.model_selection._split import _BaseKFold  # pyright: ignore[reportPrivateUsage]
 
 
@@ -44,95 +44,51 @@ if TYPE_CHECKING:  # pragma: no cover
 __all__ = ("TimeBasedCVSplitter",)
 
 
-# scikit-learn ships no type information, so the base class is `Any`.
+# scikit-learn has no type information, so the base class is `Any`.
 class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
-    """The `TimeBasedCVSplitter` is a scikit-learn compatible CV Splitter that generates splits based on time values.
+    """Split data by time period, with the interface of a scikit-learn CV splitter.
 
-    The number of sample in each split is independent of the number of splits but based purely on the timestamp of the
-    sample.
+    A scikit-learn splitter accepts only `X`, `y` and `groups` in its `split` and `get_n_splits` methods. Thus, you give
+    `time_series`, `start_dt` and `end_dt` to the constructor.
 
-    In order to achieve such behaviour we include the arguments of
-    [`TimeBasedSplit.split()`][timebasedcv.core.TimeBasedSplit.split] method (namely `time_series`, `start_dt` and
-    `end_dt`) in the constructor (a.k.a. `__init__` method) and store the for future use in its `split` and
-    `get_n_splits` methods.
-
-    In this way we can restrict the arguments of `split` and `get_n_splits` to the arrays to split (i.e. `X`, `y` and
-    `groups`), which are the only arguments required by scikit-learn CV Splitters.
+    The splits are the same as the splits of [`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit].
 
     Arguments:
-        frequency: The frequency (or time unit) of the time series. Must be one of "days", "seconds", "microseconds",
-            "milliseconds", "minutes", "hours", "weeks", "months" or "years". Each maps to an offset built with
-            `relativedelta` from the python `dateutil` library. Note that `relativedelta` has no `milliseconds`
-            argument, so that unit is expressed as the equivalent number of microseconds.
-        train_size: Defines the minimum number of time units required to be in the train set.
-        forecast_horizon: Specifies the number of time units to forecast.
-        time_series: The 1-dimensional series of date-like values used to build the boolean masks. It is not required
-            to be sorted. Any eager series narwhals supports (`pandas`, `polars`, `pyarrow`) is accepted, as is a
-            `numpy` or `dask` array of datetimes. Anything else must support `.min()`, `.max()`, `.shape`, elementwise
-            comparison against a date-like scalar, and `&` between the resulting masks.
-        gap: Sets the number of time units to skip between the end of the train set and the start of the forecast set.
-        stride: How many time unit to move forward after each split. If `None` (or set to 0), the stride is equal to the
-            `forecast_horizon` quantity.
-        window: The type of window to use, either "rolling" or "expanding".
-        mode: Determines in which orders the splits are generated, either "forward" (start to end) or "backward"
-            (end to start).
-        start_dt: The start of the time period (included). If provided, it is used in place of `time_series.min()`.
-        end_dt: The end of the time period (included). If provided, it is used in place of `time_series.max()`.
+        frequency: The time unit. Must be one of "days", "seconds", "microseconds", "milliseconds", "minutes", "hours",
+            "weeks", "months" or "years".
+        train_size: The minimum number of time units in the train set.
+        forecast_horizon: The number of time units in the forecast set.
+        time_series: The date or datetime of each sample, in one dimension. It is not necessary to sort it. The type can
+            be a `pandas`, `polars` or `pyarrow` series, or a `numpy` or `dask` array. Other types must have `.min()`,
+            `.max()` and `.shape`. They must also support comparison with a date, and `&` between the masks.
+        gap: The number of time units between the end of the train set and the start of the forecast set.
+        stride: The number of time units between two splits. `None` and 0 use the value of `forecast_horizon`.
+        window: The type of window, "rolling" or "expanding".
+        mode: The direction of the splits, "forward" (start to end) or "backward" (end to start).
+        start_dt: The start of the period (included). The default is `time_series.min()`.
+        end_dt: The end of the period (included). The default is `time_series.max()`.
 
     Raises:
         ValueError:
-            - If `frequency` is not one of "days", "seconds", "microseconds", "milliseconds", "minutes", "hours",
-            "weeks", "months" or "years".
-            - If `window` is not one of "rolling" or "expanding".
-            - If `mode` is not one of "forward" or "backward"
-            - If `gap` or `stride` is negative, or `train_size` or `forecast_horizon` are not strictly positive.
-        TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` are not of type `int`.
+            - If `frequency`, `window` or `mode` is not one of the permitted values.
+            - If `gap` or `stride` is negative.
+            - If `train_size` or `forecast_horizon` is not 1 or more.
+        TypeError: If `train_size`, `forecast_horizon`, `gap` or `stride` is not an `int`.
 
     Examples:
-        ```python
-        import pandas as pd
-        import numpy as np
-
-        from sklearn.linear_model import Ridge
-        from sklearn.model_selection import RandomizedSearchCV
-
-        from timebasedcv.sklearn import TimeBasedCVSplitter
-
-        start_dt = pd.Timestamp(2023, 1, 1)
-        end_dt = pd.Timestamp(2023, 1, 31)
-
-        time_series = pd.Series(pd.date_range(start_dt, end_dt, freq="D"))
-        size = len(time_series)
-
-        df = pd.DataFrame(data=np.random.randn(size, 2), columns=["a", "b"])
-
-        X, y = df[["a", "b"]], df[["a", "b"]].sum(axis=1)
-
-        cv = TimeBasedCVSplitter(
-            frequency="days",
-            train_size=7,
-            forecast_horizon=11,
-            gap=0,
-            stride=1,
-            window="rolling",
-            time_series=time_series,
-            start_dt=start_dt,
-            end_dt=end_dt,
-        )
-
-        param_grid = {
-            "alpha": np.linspace(0.1, 2, 10),
-            "fit_intercept": [True, False],
-            "positive": [True, False],
-        }
-
-        random_search_cv = RandomizedSearchCV(
-            estimator=Ridge(),
-            param_distributions=param_grid,
-            cv=cv,
-            n_jobs=-1,
-        ).fit(X, y)
-        ```
+        >>> import numpy as np
+        >>> import pandas as pd
+        >>> from sklearn.linear_model import Ridge
+        >>> from sklearn.model_selection import cross_val_score
+        >>> from timebasedcv.sklearn import TimeBasedCVSplitter
+        >>> time_series = pd.Series(pd.date_range("2023-01-01", "2023-01-31", freq="D"))
+        >>> X = pd.DataFrame({"a": np.arange(31.0)})
+        >>> y = 2 * X["a"]
+        >>> cv = TimeBasedCVSplitter(frequency="days", train_size=10, forecast_horizon=7, time_series=time_series)
+        >>> print(cv.get_n_splits())
+        3
+        >>> print(cross_val_score(Ridge(), X, y, cv=cv).round(1))
+        [1. 1. 1.]
     """
 
     def __init__(  # noqa: PLR0913
@@ -166,31 +122,30 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         self.size_: int = len(wrap_time_series(time_series))
         self.n_splits: int = self.splitter.n_splits_of(time_series=time_series, start_dt=start_dt, end_dt=end_dt)
 
-    # pyright infers `LiteralString` for the untyped scikit-learn method.
+    # pyright infers `LiteralString` for the scikit-learn method, which has no types.
     def __repr__(self: Self) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
-        """Show the splitter settings, which the scikit-learn `__repr__` prints as `None`."""
+        """Show the settings of the splitter. The scikit-learn `__repr__` shows `None` for them."""
         return f"{type(self).__name__}({self.splitter!r}, start_dt_ = {self.start_dt_}, end_dt_ = {self.end_dt_})"
 
-    # `object` as scikit-learn passes whatever the user gave to `fit`.
+    # The type is `object` because scikit-learn gives this method the inputs of `fit`, which can have any type.
     def split(
         self: Self,
         X: object = None,
         y: object = None,
         groups: object = None,
     ) -> Generator[tuple[NDArray[np.intp], NDArray[np.intp]], None, None]:
-        """Generates integer indices corresponding to train and test sets.
+        """Return the train and forecast indices of each split.
 
         Arguments:
-            X: Optional input features array.
-            y: Optional target variable array.
-            groups: Optional array containing group labels for the samples.
+            X: The features. Optional, used only to check the length.
+            y: The target. Optional, used only to check the length.
+            groups: The group of each sample. Optional, used only to check the length.
 
         Returns:
-            A generator that yields tuples of train and test indices.
+            A generator with the train indices and the forecast indices of each split.
 
         Raises:
-            ValueError: If the input arrays have incompatible lengths with reference `time_series`.
-
+            ValueError: If the length of an input is different from the length of `time_series`.
         """
         self._validate_split_args(self.size_, X=X, y=y, groups=groups)
 
@@ -198,7 +153,7 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
 
         yield from self.splitter.split(
             _indexes,
-            time_series=load_if_dask(self.time_series_),  # The indices are numpy, which cannot be mixed with dask.
+            time_series=load_if_dask(self.time_series_),  # The indices are numpy, and you cannot mix numpy and dask.
             start_dt=self.start_dt_,
             end_dt=self.end_dt_,
             return_splitstate=False,
@@ -210,15 +165,18 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         y: object = None,
         groups: object = None,
     ) -> int:
-        """Returns the number of splits that can be generated from the instance.
+        """Return the number of splits.
 
         Arguments:
-            X: Unused, exists for compatibility, checked if not None.
-            y: Unused, exists for compatibility, checked if not None.
-            groups: Unused, exists for compatibility, checked if not None.
+            X: The features. Optional, used only to check the length.
+            y: The target. Optional, used only to check the length.
+            groups: The group of each sample. Optional, used only to check the length.
 
         Returns:
-            The number of splits that can be generated from `time_series`.
+            The number of splits.
+
+        Raises:
+            ValueError: If the length of an input is different from the length of `time_series`.
         """
         self._validate_split_args(self.size_, X=X, y=y, groups=groups)
         return self.n_splits
@@ -228,9 +186,9 @@ class TimeBasedCVSplitter(_BaseKFold):  # type: ignore[misc,no-any-unimported]
         size: int,
         **arrays: object,
     ) -> None:
-        """Check that every array with a `shape` or a length has length `size`."""
+        """Check that each array with a `shape` or a length has the length `size`."""
         for name, array in arrays.items():
-            # `shape` first, as scipy sparse matrices refuse `len()`.
+            # Use `shape` first, because `len()` fails for scipy sparse matrices.
             if isinstance(array, HasShape):
                 length = array.shape[0] if array.shape else None
             elif isinstance(array, Sized):

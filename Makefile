@@ -1,7 +1,7 @@
 ARG := $(word 2, $(MAKECMDGOALS))
 $(eval $(ARG):;@:)
 
-sources = src tests
+sources = src tests docs/snippets
 
 clean-folders:
 	rm -rf __pycache__ */__pycache__ */**/__pycache__ \
@@ -18,7 +18,7 @@ lint:
 	# uv tool run rumdl check .
 
 test:
-	uv run --all-extras --group testing pytest tests --cov=src --cov=tests --cov-fail-under=95 -n auto
+	uv run --all-extras --group testing pytest tests src --doctest-modules --cov=src --cov=tests --cov-fail-under=95 -n auto
 
 typing:
 	uv run --group typing --all-extras ty check $(sources)
@@ -29,10 +29,16 @@ typing:
 check: lint test typing clean-folders
 
 docs-serve:
-	uv run --group docs zensical serve
+	uv run --all-extras --group docs zensical serve
 
+# `--strict` ignores the examples that fail, so the output is checked also.
 docs-build:
-	uv run --group docs zensical build --clean --strict
+	@output=$$(uv run --all-extras --group docs zensical build --clean --strict 2>&1); status=$$?; \
+	printf '%s\n' "$$output"; \
+	if printf '%s\n' "$$output" | grep -q "markdown_exec:"; then \
+		echo "A documentation example failed."; exit 1; \
+	fi; \
+	exit $$status
 
 pypi-push:
 	rm -rf dist
