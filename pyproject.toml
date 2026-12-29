@@ -57,12 +57,13 @@ testing = [
 ]
 docs = [
     "markdown-exec>=1.12.3",
+    "matplotlib>=3.10.0",
     "mkdocstrings-python>=2.0.3",
-    "plotly>=6.0.0",
     "zensical>=0.1.8; python_version >= '3.11'",
     {include-group = "testing"},
 ]
 typing = [
+    "matplotlib>=3.10.0",
     "mypy>=1.19.1",
     "pandas-stubs>=2.3.3.260113",
     "pyarrow-stubs>=20.0.0.20251215",
@@ -126,9 +127,7 @@ extend-select = [
   "N806",  # Checks for the use of non-lowercase variable names in functions.
 ]
 "docs/snippets/*" = [
-  "I002",  # The docs show these files, so they contain only the necessary code.
-  "INP001",
-  "ANN",
+  "INP001",  # The pages include these files. They are not a package.
 ]
 "src/timebasedcv/_typing.py" = [
   # The protocol members must have the type `Any`. The operators of numpy, pandas, polars, pyarrow and dask have many
@@ -188,7 +187,7 @@ ignore_missing_imports = true
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.10"
-include = ["src", "tests"]
+include = ["src", "tests", "docs/snippets"]
 venvPath = "."
 venv = ".venv"
 # scikit-learn has no stubs. An error for each import does not help.
@@ -206,10 +205,15 @@ extraPaths = ["."]
 # the tests, and pyright must agree.
 reportPrivateUsage = false
 
+[[tool.pyright.executionEnvironments]]
+root = "docs/snippets"
+# The `**kwargs` of the matplotlib methods have no types.
+reportUnknownMemberType = false
+
 [tool.pyrefly]
 preset = "strict"
 python-version = "3.10"
-project-includes = ["src", "tests"]
+project-includes = ["src", "tests", "docs/snippets"]
 # pyrefly needs this to find `tests.conftest` when `tests` is a package.
 search-path = ["."]
 

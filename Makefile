@@ -1,9 +1,7 @@
 ARG := $(word 2, $(MAKECMDGOALS))
 $(eval $(ARG):;@:)
 
-sources = src tests
-# Zensical needs Python 3.11 or later. A different environment keeps the Python version of `.venv`.
-docs_run = UV_PROJECT_ENVIRONMENT=.venv-docs uv run --python 3.12 --no-default-groups --all-extras --group docs
+sources = src tests docs/snippets
 
 clean-folders:
 	rm -rf __pycache__ */__pycache__ */**/__pycache__ \
@@ -31,11 +29,11 @@ typing:
 check: lint test typing clean-folders
 
 docs-serve:
-	$(docs_run) zensical serve
+	uv run --all-extras --group docs zensical serve
 
 # `--strict` ignores the examples that fail, so the output is checked also.
 docs-build:
-	@output=$$($(docs_run) zensical build --clean --strict 2>&1); status=$$?; \
+	@output=$$(uv run --all-extras --group docs zensical build --clean --strict 2>&1); status=$$?; \
 	printf '%s\n' "$$output"; \
 	if printf '%s\n' "$$output" | grep -q "markdown_exec:"; then \
 		echo "A documentation example failed."; exit 1; \
