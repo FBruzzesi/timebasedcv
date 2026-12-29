@@ -120,8 +120,8 @@ The build fails if the name does not exist.
 
 ### Add a page
 
-If you add a page, add it to `nav` in `zensical.toml`. Start the page with an icon from
-[Lucide](https://lucide.dev/icons/){:target="_blank"}. The navigation shows it:
+If you add a page, add it to `nav` in `zensical.toml`, and to the table in the `index.md` of its section. Start the page
+with an icon from [Lucide](https://lucide.dev/icons/){:target="_blank"}. The navigation shows it:
 
 ```yaml
 ---

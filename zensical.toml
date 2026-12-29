@@ -19,17 +19,18 @@ extra_css = ["css/extra.css"]
 nav = [
   { "Home" = "index.md" },
   { "Tutorials" = [
+    "tutorial/index.md",
     { "Your first cross validation" = "tutorial/first-cross-validation.md" },
     { "Compare rolling and expanding windows" = "tutorial/compare-windows.md" },
     { "Tune and test a forecast model" = "tutorial/tune-and-test.md" },
   ] },
   { "How-to guides" = [
+    "how-to/index.md",
     { "Tune a scikit-learn model" = "how-to/scikit-learn.md" },
     { "Retrain only when necessary" = "how-to/retrain.md" },
     { "Use the most recent splits" = "how-to/recent-splits.md" },
     { "Set the period" = "how-to/period-bounds.md" },
     { "Remove empty splits" = "how-to/empty-splits.md" },
-    { "Contribute" = "contribute.md" },
   ] },
   { "Reference" = [
     "api/index.md",
@@ -41,11 +42,13 @@ nav = [
     "api/splitstate.md",
   ] },
   { "Explanation" = [
+    "explanation/index.md",
     { "Why split by time" = "explanation/why-time-based.md" },
     { "How splits are made" = "explanation/how-splits-are-made.md" },
     { "Differences from scikit-learn" = "explanation/scikit-learn-differences.md" },
     { "Time zones and clock changes" = "explanation/time-zones.md" },
   ] },
+  { "Contribute" = "contribute.md" },
 ]
 
 [project.theme]

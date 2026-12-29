@@ -63,10 +63,10 @@ python -m pip install "timebasedcv[scikit-learn]"
 
 | Your goal | Section |
 |---|---|
-| Learn the library, step by step | Tutorials. Start with [Your first time-based cross validation](tutorial/first-cross-validation.md) |
-| Do a specific task | How-to guides, for example [Tune a scikit-learn model](how-to/scikit-learn.md) |
-| Find a parameter, a type or a method | Reference, for example [Parameters](api/parameters.md) |
-| Understand how the library operates | Explanation, for example [How splits are made](explanation/how-splits-are-made.md) |
+| Learn the library, step by step | [Tutorials](tutorial/index.md). Start with [Your first time-based cross validation](tutorial/first-cross-validation.md) |
+| Do a specific task | [How-to guides](how-to/index.md), for example [Tune a scikit-learn model](how-to/scikit-learn.md) |
+| Find a parameter, a type or a method | [Reference](api/index.md), for example [Parameters](api/parameters.md) |
+| Understand how the library operates | [Explanation](explanation/index.md), for example [How splits are made](explanation/how-splits-are-made.md) |
 
 ## License
 
