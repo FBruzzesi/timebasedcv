@@ -111,6 +111,10 @@ enable_inventory = true
 
 [project.plugins.mkdocstrings.handlers.python.options]
 line_length = 80
+show_root_heading = true
+show_root_full_path = false
+show_symbol_type_heading = true
+show_symbol_type_toc = true
 separate_signature = true
 show_overloads = false
 show_signature_annotations = true
