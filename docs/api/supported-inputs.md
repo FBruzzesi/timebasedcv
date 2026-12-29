@@ -1,3 +1,7 @@
+---
+icon: lucide/table
+---
+
 # Supported inputs
 
 ## Libraries

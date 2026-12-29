@@ -1,3 +1,7 @@
+---
+icon: lucide/package
+---
+
 # `timebasedcv`
 
 These are the top-level classes of `timebasedcv`.

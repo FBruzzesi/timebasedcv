@@ -1,3 +1,7 @@
+---
+icon: lucide/list-checks
+---
+
 # Parameters
 
 These parameters set the shape of the splits. [`TimeBasedSplit`][timebasedcv.core.TimeBasedSplit] and

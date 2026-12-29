@@ -1,3 +1,7 @@
+---
+icon: lucide/filter-x
+---
+
 # Remove empty splits
 
 ```python exec="yes" session="empty"

@@ -1,3 +1,7 @@
+---
+icon: lucide/arrow-right-left
+---
+
 # Differences from scikit-learn
 
 The library has two main classes because scikit-learn needs a specific interface, and this interface is not always the

@@ -1,3 +1,7 @@
+---
+icon: lucide/calendar-cog
+---
+
 # Set the start and the end of the period
 
 ```python exec="yes" session="bounds"

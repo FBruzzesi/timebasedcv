@@ -1,3 +1,7 @@
+---
+icon: lucide/globe
+---
+
 # Time zones and clock changes
 
 In many time zones, the clock changes two times each year. One day then has 23 hours, and one day has 25 hours. If your

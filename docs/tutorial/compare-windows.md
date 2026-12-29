@@ -1,3 +1,7 @@
+---
+icon: lucide/scale
+---
+
 # Compare rolling and expanding windows
 
 ```python exec="yes" session="windows"

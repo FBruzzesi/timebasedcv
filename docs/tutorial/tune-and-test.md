@@ -1,3 +1,7 @@
+---
+icon: lucide/flask-conical
+---
+
 # Tune and test a forecast model
 
 ```python exec="yes" session="energy"

@@ -1,3 +1,7 @@
+---
+icon: lucide/refresh-cw
+---
+
 # Retrain a model only when necessary
 
 ```python exec="yes" session="retrain"

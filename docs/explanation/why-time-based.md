@@ -1,3 +1,7 @@
+---
+icon: lucide/clock
+---
+
 # Why split by time
 
 ```python exec="yes" session="why"

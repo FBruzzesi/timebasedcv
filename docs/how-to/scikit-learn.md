@@ -1,3 +1,7 @@
+---
+icon: lucide/sliders-horizontal
+---
+
 # Tune a scikit-learn model
 
 ```python exec="yes" session="sklearn"

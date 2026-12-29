@@ -1,3 +1,7 @@
+---
+icon: lucide/layers
+---
+
 # How splits are made
 
 ```python exec="yes" session="splits"

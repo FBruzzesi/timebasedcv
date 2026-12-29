@@ -1,3 +1,7 @@
+---
+icon: lucide/rocket
+---
+
 # Your first time-based cross validation
 
 ```python exec="yes" session="tutorial"

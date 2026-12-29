@@ -1,3 +1,7 @@
+---
+icon: lucide/history
+---
+
 # Use only the most recent splits
 
 ```python exec="yes" session="recent"

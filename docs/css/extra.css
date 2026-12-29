@@ -1,0 +1,20 @@
+/* The accent color of the theme has a contrast of 3.8 to 1 on the current page of the navigation. WCAG 2.2 AA requires
+   4.5 to 1. */
+.md-nav--primary .md-nav__item .md-nav__link--active {
+  color: var(--md-typeset-a-color);
+}
+
+/* The icon to copy a code block is almost invisible by default. */
+.md-code__button {
+  color: var(--md-default-fg-color--light);
+}
+
+/* The theme makes the labels of the API reference, for example "property", too light. */
+.md-typeset .doc-label {
+  opacity: 1;
+}
+
+/* The logo is black, thus invisible on the dark theme. */
+[data-md-color-scheme="slate"] .md-logo img {
+  filter: invert(1);
+}

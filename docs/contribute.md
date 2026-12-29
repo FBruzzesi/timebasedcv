@@ -1,3 +1,7 @@
+---
+icon: lucide/hammer
+---
+
 # Contribute to the project
 
 This guide shows how to change the code or the docs, and how to send your change.
@@ -116,7 +120,14 @@ The build fails if the name does not exist.
 
 ### Add a page
 
-If you add a page, add it to `nav` in `zensical.toml`.
+If you add a page, add it to `nav` in `zensical.toml`. Start the page with an icon from
+[Lucide](https://lucide.dev/icons/){:target="_blank"}. The navigation shows it:
+
+```yaml
+---
+icon: lucide/rocket
+---
+```
 
 ### Look at the result
 

@@ -1,3 +1,7 @@
+---
+icon: lucide/brain
+---
+
 # `timebasedcv.sklearn`
 
 ::: timebasedcv.sklearn.TimeBasedCVSplitter
