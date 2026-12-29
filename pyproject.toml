@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build>=0.11.0,<0.15.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [project]
@@ -85,6 +85,8 @@ dev = [
 
 [tool.uv.build-backend]
 source-include = ["tests/**"]
+# This file tests `bump-version.py`, which is not in the source package.
+source-exclude = ["tests/bump_version_test.py"]
 
 [tool.ruff]
 line-length = 120
