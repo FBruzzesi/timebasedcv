@@ -2,21 +2,9 @@
 icon: lucide/calendar-range
 ---
 
-![license-shield](https://img.shields.io/github/license/FBruzzesi/timebasedcv)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-![versions-shield](https://img.shields.io/pypi/pyversions/timebasedcv)
-
-<img src="img/timebasedcv-logo.svg" alt="timebasedcv logo" width=160 height=160 align="right">
-
 # Time based cross validation
 
 **timebasedcv** is a Python library that splits data for cross validation by time period.
-
----
-
-[Documentation](https://fbruzzesi.github.io/timebasedcv) | [Repository](https://github.com/fbruzzesi/timebasedcv){:target="_blank"} | [Issue Tracker](https://github.com/fbruzzesi/timebasedcv/issues){:target="_blank"}
-
----
 
 Many splitters count samples. **timebasedcv** counts time units, for example days or months. All the samples of one time
 unit stay together, and the train set is always earlier than the forecast set.
