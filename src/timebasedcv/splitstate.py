@@ -9,6 +9,7 @@ from dateutil.relativedelta import relativedelta
 from narwhals.dependencies import get_pandas
 
 from timebasedcv._typing import DateTimeLike
+from timebasedcv.utils._backends import to_utc
 
 if TYPE_CHECKING:  # pragma: no cover
     from typing_extensions import Self
@@ -56,7 +57,7 @@ class SplitState(Generic[DateTimeLike]):
             raise TypeError(msg)
 
         # Validate order
-        _ordered = tuple(a <= b for a, b in pairwise(_values))
+        _ordered = tuple(to_utc(a) <= to_utc(b) for a, b in pairwise(_values))
 
         if not all(_ordered):
             _error_msg = "\n".join(

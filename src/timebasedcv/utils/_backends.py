@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 from typing import TYPE_CHECKING, TypeGuard, TypeVar
 
 import narwhals.stable.v2 as nw
@@ -23,11 +23,13 @@ __all__ = (
     "period_bounds",
     "period_mask",
     "to_boundary",
+    "to_utc",
     "wrap_array",
     "wrap_time_series",
 )
 
 SeriesT = TypeVar("SeriesT")
+DateT = TypeVar("DateT", bound=date)
 
 
 def wrap_array(array: IntoArray) -> MaskIndexable:
@@ -114,11 +116,22 @@ def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
     if isinstance(value, datetime):
         return value
 
-    timezone = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
+    tz = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
     midnight = datetime.combine(value, time.min)
-    if isinstance(timezone, PytzTimezone):
-        return timezone.localize(midnight)
-    return midnight.replace(tzinfo=timezone)
+    if isinstance(tz, PytzTimezone):
+        return tz.localize(midnight)
+    return midnight.replace(tzinfo=tz)
+
+
+def to_utc(value: DateT) -> DateT:
+    """Convert `value` to UTC. Return a plain `date` and a `datetime` without a time zone unchanged.
+
+    Use this function to compare two bounds. Python ignores the UTC offset when the bounds have the same `tzinfo`, so a
+    plain comparison is incorrect in a repeated hour.
+    """
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.astimezone(timezone.utc)
+    return value
 
 
 def align_bounds(start: date, end: date) -> tuple[date, date]:
