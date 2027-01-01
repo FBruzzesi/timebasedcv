@@ -1,7 +1,9 @@
+update:
+  freeze: true  # zizmor rejects hooks that are not pinned to a commit hash
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
-  rev: 'v0.17.8'
+  rev: '580f4ecf88124e8226fb96231fe92f115d14b339'  # frozen: v0.17.8
   hooks:
   # Run the formatter.
   - id: ruff-format
@@ -9,21 +11,21 @@ repos:
   - id: ruff-check
     args: [ --fix ]
 - repo: https://github.com/zizmorcore/zizmor-pre-commit
-  rev: v1.33.1
+  rev: a8821fe59d8acea05adef9c37bbe982230518200  # frozen: v1.34.0
   hooks:
     - id: zizmor
 - repo: https://github.com/codespell-project/codespell
-  rev: 'v2.4.3'
+  rev: '57b21406f092110c18776e39b0bda50d37c945c8'  # frozen: v2.4.3
   hooks:
   - id: codespell
     files: \.(py|rst|md)$
 - repo: https://github.com/adhtruong/mirrors-typos
   # Use mirror to avoid autoupdate issue: https://github.com/crate-ci/typos/issues/390
-  rev: 'v1.53.0'
+  rev: '5280ee0148fe2a0d85f0ff9f7c0ad52e24f35aa6'  # frozen: v1.53.0
   hooks:
   - id: typos
 - repo: https://github.com/pre-commit/pre-commit-hooks
-  rev: v6.0.0
+  rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
   hooks:
   - id: trailing-whitespace
   - id: name-tests-test
