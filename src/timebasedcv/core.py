@@ -613,10 +613,10 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             time_start, time_end = bounds_to_datetime(time_start, time_end)
         exclusive_end = _to_exclusive_end(time_end)
 
-        for split in self._splits_from_period(time_start, time_end):
-            train_mask = period_mask(loaded_time_series, split.train_start, split.train_end)
+        for split_state in self._splits_from_period(time_start, time_end):
+            train_mask = period_mask(loaded_time_series, split_state.train_start, split_state.train_end)
             forecast_mask = period_mask(
-                loaded_time_series, split.forecast_start, min(split.forecast_end, exclusive_end, key=to_utc)
+                loaded_time_series, split_state.forecast_start, min(split_state.forecast_end, exclusive_end, key=to_utc)
             )
 
             train_forecast_arrays = tuple(
@@ -626,7 +626,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             )
 
             if return_splitstate:
-                yield train_forecast_arrays, split
+                yield train_forecast_arrays, split_state
             else:
                 yield train_forecast_arrays
 

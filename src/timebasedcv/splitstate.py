@@ -57,7 +57,7 @@ class SplitState(Generic[DateTimeLike]):
             raise TypeError(msg)
 
         # Validate order
-        _ordered = tuple(a <= b for a, b in pairwise(map(to_utc, _values)))
+        _ordered = tuple(earlier <= later for earlier, later in pairwise(map(to_utc, _values)))
 
         if not all(_ordered):
             _error_msg = "\n".join(

@@ -115,11 +115,11 @@ def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
     if isinstance(value, datetime):
         return value
 
-    tz = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
+    time_zone = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
     midnight = datetime.combine(value, time.min)
-    if isinstance(tz, PytzTimezone):
-        return tz.localize(midnight)
-    return midnight.replace(tzinfo=tz)
+    if isinstance(time_zone, PytzTimezone):
+        return time_zone.localize(midnight)
+    return midnight.replace(tzinfo=time_zone)
 
 
 def to_utc(value: DateTimeLike) -> DateTimeLike:
