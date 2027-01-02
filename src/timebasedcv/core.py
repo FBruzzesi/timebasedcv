@@ -76,8 +76,11 @@ def _to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike
 def _to_exclusive_end(inclusive_end: DateTimeLike) -> DateTimeLike:
     """Return the next day for a plain `date`, or the next microsecond for a `datetime`."""
     if isinstance(inclusive_end, datetime):
-        # Add in UTC, because the next microsecond can be on the other side of a clock change.
-        return _to_time_zone(to_utc(inclusive_end) + relativedelta(microseconds=1), inclusive_end.tzinfo)
+        one_microsecond = relativedelta(microseconds=1)
+        next_instant = to_utc(inclusive_end) + one_microsecond
+        # Keep the local time if it is the same instant. In spring, 02:00 would become 03:00 on all the earlier days.
+        local_end = inclusive_end + one_microsecond
+        return local_end if to_utc(local_end) == next_instant else _to_time_zone(next_instant, inclusive_end.tzinfo)
     return inclusive_end + relativedelta(days=1)
 
 

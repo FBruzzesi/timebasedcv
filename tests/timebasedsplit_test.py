@@ -1195,3 +1195,14 @@ def test_split_polars_with_return_splitstate() -> None:
         assert isinstance(forecast, pl.Series)
         assert split_state.train_start <= split_state.train_end
         assert split_state.forecast_start <= split_state.forecast_end
+
+
+def test_daily_splits_end_before_skipped_hour() -> None:
+    """Backward daily splits keep the local time of the end, also if the clock goes forward at that time."""
+    start, end = datetime(2023, 3, 23, tzinfo=ROME), datetime(2023, 3, 26, 1, 59, 59, 999_999, tzinfo=ROME)
+    cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1, mode="backward")
+
+    assert [state.forecast_start.isoformat() for state in cv._splits_from_period(start, end)] == [
+        "2023-03-25T02:00:00+01:00",
+        "2023-03-24T02:00:00+01:00",
+    ]
