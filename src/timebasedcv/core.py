@@ -19,6 +19,7 @@ from timebasedcv.utils._backends import (
     period_bounds,
     period_mask,
     to_boundary,
+    to_time_zone,
     to_utc,
     wrap_array,
     wrap_time_series,
@@ -66,13 +67,6 @@ _ArrayT2 = TypeVar("_ArrayT2", bound="IntoArray")
 _ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
 
 
-def _to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike:
-    """Convert `value` to `time_zone`. Return it unchanged if it is a plain `date` or if `time_zone` is `None`."""
-    if isinstance(value, datetime) and time_zone is not None:
-        return value.astimezone(time_zone)
-    return value
-
-
 def _to_exclusive_end(inclusive_end: DateTimeLike) -> DateTimeLike:
     """Return the next day for a plain `date`, or the next microsecond for a `datetime`."""
     if isinstance(inclusive_end, datetime):
@@ -80,7 +74,7 @@ def _to_exclusive_end(inclusive_end: DateTimeLike) -> DateTimeLike:
         next_instant = to_utc(inclusive_end) + one_microsecond
         # Keep the local time if it is the same instant. In spring, 02:00 would become 03:00 on all the earlier days.
         local_end = inclusive_end + one_microsecond
-        return local_end if to_utc(local_end) == next_instant else _to_time_zone(next_instant, inclusive_end.tzinfo)
+        return local_end if to_utc(local_end) == next_instant else to_time_zone(next_instant, inclusive_end.tzinfo)
     return inclusive_end + relativedelta(days=1)
 
 
@@ -292,10 +286,10 @@ class _CoreTimeBasedSplit:
         ):
             # Polars rejects bounds that are not in the time zone of the series.
             yield SplitState(
-                _to_time_zone(train_start, time_zone),
-                _to_time_zone(train_end, time_zone),
-                _to_time_zone(forecast_start, time_zone),
-                _to_time_zone(forecast_end, time_zone),
+                to_time_zone(train_start, time_zone),
+                to_time_zone(train_end, time_zone),
+                to_time_zone(forecast_start, time_zone),
+                to_time_zone(forecast_end, time_zone),
             )
 
             # Move to the next split

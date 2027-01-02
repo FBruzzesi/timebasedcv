@@ -2,18 +2,20 @@ from __future__ import annotations
 
 import copy
 import pickle
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, TypeAlias
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
-from dateutil.relativedelta import relativedelta
+from dateutil.relativedelta import MO, relativedelta
 
 from timebasedcv.splitstate import SplitState
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
+
+ROME = ZoneInfo("Europe/Rome")
 
 DateTimeValue: TypeAlias = date
 """A concrete date-like boundary accepted by `SplitState`.
@@ -113,10 +115,9 @@ def test_splitstate_invalid(
 
 def test_splitstate_repeated_hour() -> None:
     """`SplitState` checks the order of the instants, and not of the local times."""
-    rome = ZoneInfo("Europe/Rome")
-    start, end = datetime(2023, 10, 28, tzinfo=rome), datetime(2023, 10, 30, tzinfo=rome)
-    first_occurrence = datetime(2023, 10, 29, 2, 45, tzinfo=rome, fold=0)
-    second_occurrence = datetime(2023, 10, 29, 2, 15, tzinfo=rome, fold=1)
+    start, end = datetime(2023, 10, 28, tzinfo=ROME), datetime(2023, 10, 30, tzinfo=ROME)
+    first_occurrence = datetime(2023, 10, 29, 2, 45, tzinfo=ROME, fold=0)
+    second_occurrence = datetime(2023, 10, 29, 2, 15, tzinfo=ROME, fold=1)
 
     assert SplitState(start, first_occurrence, second_occurrence, end).forecast_start is second_occurrence
     with pytest.raises(ValueError, match="must be ordered"):
@@ -180,3 +181,62 @@ def test_splitstate_sub() -> None:
     assert result.train_end == expected_split_state.train_end
     assert result.forecast_start == expected_split_state.forecast_start
     assert result.forecast_end == expected_split_state.forecast_end
+
+
+@pytest.mark.parametrize("date_type", [datetime, pd.Timestamp])
+@pytest.mark.parametrize(
+    "delta", [timedelta(minutes=75), relativedelta(minutes=75), relativedelta(hours=1, minutes=15)]
+)
+def test_splitstate_shift_by_hours(date_type: type[datetime], delta: timedelta | relativedelta) -> None:
+    """A shift by hours or smaller units follows elapsed time."""
+    start, middle, end = (
+        date_type.fromisoformat(f"2023-03-26T{time}:00+01:00").astimezone(ROME) for time in ("00:45", "01:15", "01:45")
+    )
+    split_state = SplitState(start, middle, middle, end)
+
+    shifted = split_state + delta
+
+    assert type(shifted.train_start) is date_type
+    assert shifted.train_start.isoformat() == "2023-03-26T03:00:00+02:00"
+    assert shifted.forecast_start.isoformat() == "2023-03-26T03:30:00+02:00"
+    assert shifted.forecast_end.isoformat() == "2023-03-26T04:00:00+02:00"
+    assert shifted - delta == split_state
+
+
+@pytest.mark.parametrize(
+    ("delta", "expected"),
+    [
+        (timedelta(days=1), "2023-03-26T13:00:00+02:00"),
+        (timedelta(hours=24), "2023-03-26T13:00:00+02:00"),
+        (relativedelta(days=1), "2023-03-26T12:00:00+02:00"),
+        (relativedelta(hours=24), "2023-03-26T12:00:00+02:00"),  # `relativedelta` converts 24 hours to one day.
+        (relativedelta(days=1, hours=2), "2023-03-26T14:00:00+02:00"),
+        (relativedelta(months=1), "2023-04-25T12:00:00+02:00"),
+    ],
+)
+def test_splitstate_shift_by_days(delta: timedelta | relativedelta, expected: str) -> None:
+    """A day of a `timedelta` is 24 hours, and a day of a `relativedelta` follows the local clock."""
+    noon = datetime(2023, 3, 25, 12, tzinfo=ROME)
+
+    assert (SplitState(noon, noon, noon, noon) + delta).train_start.isoformat() == expected
+
+
+@pytest.mark.parametrize("delta", [timedelta(minutes=10), relativedelta(minutes=10)])
+def test_splitstate_shift_in_repeated_hour(delta: timedelta | relativedelta) -> None:
+    """A shift does not move a date from the second occurrence of an hour to the first one."""
+    second_occurrence = datetime(2023, 10, 29, 2, 15, tzinfo=ROME, fold=1)
+    split_state = SplitState(second_occurrence, second_occurrence, second_occurrence, second_occurrence)
+
+    assert (split_state + delta).train_start.isoformat() == "2023-10-29T02:25:00+01:00"
+    assert (split_state - delta).train_start.isoformat() == "2023-10-29T02:05:00+01:00"
+
+
+@pytest.mark.parametrize("date_type", [datetime, pd.Timestamp])
+def test_splitstate_shift_to_weekday(date_type: type[datetime]) -> None:
+    """A shift applies the weekday after the hours, as `dateutil` does."""
+    sunday = date_type.fromisoformat("2023-06-18T22:00:00+02:00").astimezone(ROME)
+    split_state = SplitState(sunday, sunday, sunday, sunday)
+
+    shifted = split_state + relativedelta(hours=5, weekday=MO)
+
+    assert shifted.train_start.isoformat() == "2023-06-19T03:00:00+02:00"

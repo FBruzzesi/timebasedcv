@@ -41,3 +41,19 @@ no clock changes. The cost is that a day then starts at midnight UTC, and not at
 
 These units follow the local clock, for all the types of bounds. One month later is the same clock time on the same day
 of the next month. If the next month does not have that day, it is the last day of that month.
+
+## Shift a `SplitState`
+
+You can add a `timedelta` or a `relativedelta` to a [`SplitState`][timebasedcv.splitstate.SplitState], or subtract it:
+
+* A `timedelta` follows elapsed time. Thus, `timedelta(days=1)` is always 24 hours.
+* In a `relativedelta`, hours and smaller units follow elapsed time. Longer units follow the rules on this page for
+  days, weeks, months and years.
+
+A `relativedelta` converts 24 hours to one day, so `relativedelta(hours=24)` is the same as `relativedelta(days=1)`. For
+24 hours of elapsed time, use `timedelta(hours=24)`.
+
+If a `relativedelta` has a `weekday`, all its units follow the rules for days.
+
+A shift by days or longer units can put a date in the hour that the clock skips or repeats. If the dates are then in the
+incorrect order, the shift raises a `ValueError`.

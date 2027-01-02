@@ -9,6 +9,8 @@ from narwhals.dependencies import get_numpy, get_pandas, is_numpy_array, is_pand
 from timebasedcv._typing import MaskIndexable, NarwhalsArray, PytzTimezone, TimeComparable
 
 if TYPE_CHECKING:
+    from datetime import tzinfo
+
     import numpy as np
     from numpy.typing import NDArray
 
@@ -23,6 +25,7 @@ __all__ = (
     "period_bounds",
     "period_mask",
     "to_boundary",
+    "to_time_zone",
     "to_utc",
     "wrap_array",
     "wrap_time_series",
@@ -129,6 +132,13 @@ def to_utc(value: DateTimeLike) -> DateTimeLike:
     """
     if isinstance(value, datetime) and value.tzinfo is not None:
         return value.astimezone(timezone.utc)
+    return value
+
+
+def to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike:
+    """Convert `value` to `time_zone`, unless it is a plain `date` or `time_zone` is `None`."""
+    if isinstance(value, datetime) and time_zone is not None:
+        return value.astimezone(time_zone)
     return value
 
 
