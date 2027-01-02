@@ -136,7 +136,7 @@ def to_utc(value: DateTimeLike) -> DateTimeLike:
 
 
 def to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike:
-    """Convert `value` to `time_zone`. Return it unchanged if it is a plain `date` or if `time_zone` is `None`."""
+    """Convert `value` to `time_zone`, unless it is a plain `date` or `time_zone` is `None`."""
     if isinstance(value, datetime) and time_zone is not None:
         return value.astimezone(time_zone)
     return value

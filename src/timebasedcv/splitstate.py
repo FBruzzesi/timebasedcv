@@ -15,21 +15,21 @@ if TYPE_CHECKING:  # pragma: no cover
     from typing_extensions import Self
 
 
-def _shift(value: DateTimeLike, delta: timedelta | relativedelta) -> DateTimeLike:
-    """Add `delta` to `value`: first the days and longer units, and then the hours and smaller units in UTC."""
+def _shift_date(value: DateTimeLike, delta: timedelta | relativedelta) -> DateTimeLike:
+    """Add `delta` to `value` in UTC, except the days and longer units of a `relativedelta`."""
     if not isinstance(value, datetime) or value.tzinfo is None:
         return value + delta
 
     time_zone = value.tzinfo
-    elapsed = delta
+    elapsed_delta = delta
     if isinstance(delta, relativedelta):
-        elapsed = relativedelta(
+        elapsed_delta = relativedelta(
             hours=delta.hours, minutes=delta.minutes, seconds=delta.seconds, microseconds=delta.microseconds
         )
-        # Do not add an empty `relativedelta`, because an addition removes `fold`.
-        if calendar_delta := delta - elapsed:
+        # All additions remove `fold`, also the addition of an empty `relativedelta`.
+        if calendar_delta := delta - elapsed_delta:
             value += calendar_delta
-    return to_time_zone(to_utc(value) + elapsed, time_zone) if elapsed else value
+    return to_time_zone(to_utc(value) + elapsed_delta, time_zone) if elapsed_delta else value
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,20 +121,19 @@ class SplitState(Generic[DateTimeLike]):
         """
         return relativedelta(self.forecast_end, self.train_start)
 
-    def __add__(self: Self, other: timedelta | relativedelta) -> Self:
-        """Add `other` to each date.
+    def __add__(self: Self, delta: timedelta | relativedelta) -> Self:
+        """Add `delta` to each date.
 
-        A `timedelta` follows elapsed time, so one day is 24 hours. In a `relativedelta`, days and longer units follow
-        the arithmetic of the type of the dates, and the hours and smaller units follow elapsed time.
+        A `timedelta` is elapsed time, so one day is 24 hours. In a `relativedelta`, only hours and smaller units are.
         """
         return replace(
             self,
-            train_start=_shift(self.train_start, other),
-            train_end=_shift(self.train_end, other),
-            forecast_start=_shift(self.forecast_start, other),
-            forecast_end=_shift(self.forecast_end, other),
+            train_start=_shift_date(self.train_start, delta),
+            train_end=_shift_date(self.train_end, delta),
+            forecast_start=_shift_date(self.forecast_start, delta),
+            forecast_end=_shift_date(self.forecast_end, delta),
         )
 
-    def __sub__(self: Self, other: timedelta | relativedelta) -> Self:
-        """Subtract `other` from each date, with the same rules as for an addition."""
-        return self + -other
+    def __sub__(self: Self, delta: timedelta | relativedelta) -> Self:
+        """Subtract `delta` from each date, with the same rules as an addition."""
+        return self + -delta
