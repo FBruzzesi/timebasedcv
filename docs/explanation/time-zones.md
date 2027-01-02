@@ -53,5 +53,7 @@ You can add a `timedelta` or a `relativedelta` to a [`SplitState`][timebasedcv.s
 A `relativedelta` converts 24 hours to one day, so `relativedelta(hours=24)` is the same as `relativedelta(days=1)`. For
 24 hours of elapsed time, use `timedelta(hours=24)`.
 
+If a `relativedelta` has a `weekday`, all its units follow the rules for days.
+
 A shift by days or longer units can put a date in the hour that the clock skips or repeats. If the dates are then in the
 incorrect order, the shift raises a `ValueError`.

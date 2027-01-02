@@ -23,6 +23,9 @@ def _shift_date(value: DateTimeLike, delta: timedelta | relativedelta) -> DateTi
     time_zone = value.tzinfo
     elapsed_delta = delta
     if isinstance(delta, relativedelta):
+        # `dateutil` applies the weekday after the hours, so do not separate them.
+        if delta.weekday is not None:
+            return value + delta
         elapsed_delta = relativedelta(
             hours=delta.hours, minutes=delta.minutes, seconds=delta.seconds, microseconds=delta.microseconds
         )

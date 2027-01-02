@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
-from dateutil.relativedelta import relativedelta
+from dateutil.relativedelta import MO, relativedelta
 
 from timebasedcv.splitstate import SplitState
 
@@ -229,3 +229,14 @@ def test_splitstate_shift_in_repeated_hour(delta: timedelta | relativedelta) -> 
 
     assert (split_state + delta).train_start.isoformat() == "2023-10-29T02:25:00+01:00"
     assert (split_state - delta).train_start.isoformat() == "2023-10-29T02:05:00+01:00"
+
+
+@pytest.mark.parametrize("date_type", [datetime, pd.Timestamp])
+def test_splitstate_shift_to_weekday(date_type: type[datetime]) -> None:
+    """A shift applies the weekday after the hours, as `dateutil` does."""
+    sunday = date_type.fromisoformat("2023-06-18T22:00:00+02:00").astimezone(ROME)
+    split_state = SplitState(sunday, sunday, sunday, sunday)
+
+    shifted = split_state + relativedelta(hours=5, weekday=MO)
+
+    assert shifted.train_start.isoformat() == "2023-06-19T03:00:00+02:00"
