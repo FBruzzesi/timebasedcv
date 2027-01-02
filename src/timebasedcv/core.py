@@ -67,7 +67,7 @@ _ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
 
 
 def _to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike:
-    """Convert a `datetime` to `time_zone`. Return `value` unchanged if `time_zone` is `None`."""
+    """Convert `value` to `time_zone`. Return it unchanged if it is a plain `date` or if `time_zone` is `None`."""
     if isinstance(value, datetime) and time_zone is not None:
         return value.astimezone(time_zone)
     return value
@@ -255,7 +255,7 @@ class _CoreTimeBasedSplit:
         # A `date` plus some hours is a `datetime`, and a split cannot contain the two types.
         if self.frequency_ in _SUB_DAILY_FREQUENCIES:
             time_start, time_end = bounds_to_datetime(time_start, time_end)
-            # Python adds time by local clock, and a clock change then makes the splits overlap. UTC has no such change.
+            # Python adds time by local clock, so the splits overlap when the clock changes. UTC has no clock changes.
             time_zone = time_start.tzinfo if isinstance(time_start, datetime) else None
             time_start, time_end = to_utc(time_start), to_utc(time_end)
 
@@ -290,7 +290,7 @@ class _CoreTimeBasedSplit:
             and (to_utc(train_start) >= to_utc(time_start))
             and (is_rolling_window or to_utc(train_start) <= to_utc(train_end + train_delta))
         ):
-            # Polars rejects a bound in a time zone that is different from the time zone of the series.
+            # Polars rejects bounds that are not in the time zone of the series.
             yield SplitState(
                 _to_time_zone(train_start, time_zone),
                 _to_time_zone(train_end, time_zone),

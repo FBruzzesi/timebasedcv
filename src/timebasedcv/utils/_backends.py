@@ -123,10 +123,9 @@ def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
 
 
 def to_utc(value: DateTimeLike) -> DateTimeLike:
-    """Convert `value` to UTC. Return a plain `date` and a `datetime` without a time zone unchanged.
+    """Convert `value` to UTC. Return it unchanged if it has no time zone.
 
-    Use this function to compare two bounds. Python ignores the UTC offset when the bounds have the same `tzinfo`, so a
-    plain comparison is incorrect in a repeated hour.
+    Compare bounds in UTC: if they have the same `tzinfo`, Python ignores the offset, which is wrong in a repeated hour.
     """
     if isinstance(value, datetime) and value.tzinfo is not None:
         return value.astimezone(timezone.utc)
