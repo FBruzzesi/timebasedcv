@@ -9,10 +9,27 @@ from dateutil.relativedelta import relativedelta
 from narwhals.dependencies import get_pandas
 
 from timebasedcv._typing import DateTimeLike
-from timebasedcv.utils._backends import to_utc
+from timebasedcv.utils._backends import to_time_zone, to_utc
 
 if TYPE_CHECKING:  # pragma: no cover
     from typing_extensions import Self
+
+
+def _shift(value: DateTimeLike, delta: timedelta | relativedelta) -> DateTimeLike:
+    """Add `delta` to `value`: first the days and longer units, and then the hours and smaller units in UTC."""
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        return value + delta
+
+    time_zone = value.tzinfo
+    elapsed = delta
+    if isinstance(delta, relativedelta):
+        elapsed = relativedelta(
+            hours=delta.hours, minutes=delta.minutes, seconds=delta.seconds, microseconds=delta.microseconds
+        )
+        # Do not add an empty `relativedelta`, because an addition removes `fold`.
+        if calendar_delta := delta - elapsed:
+            value += calendar_delta
+    return to_time_zone(to_utc(value) + elapsed, time_zone) if elapsed else value
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,21 +122,19 @@ class SplitState(Generic[DateTimeLike]):
         return relativedelta(self.forecast_end, self.train_start)
 
     def __add__(self: Self, other: timedelta | relativedelta) -> Self:
-        """Add `other` to each date."""
+        """Add `other` to each date.
+
+        A `timedelta` follows elapsed time, so one day is 24 hours. In a `relativedelta`, days and longer units follow
+        the arithmetic of the type of the dates, and the hours and smaller units follow elapsed time.
+        """
         return replace(
             self,
-            train_start=self.train_start + other,
-            train_end=self.train_end + other,
-            forecast_start=self.forecast_start + other,
-            forecast_end=self.forecast_end + other,
+            train_start=_shift(self.train_start, other),
+            train_end=_shift(self.train_end, other),
+            forecast_start=_shift(self.forecast_start, other),
+            forecast_end=_shift(self.forecast_end, other),
         )
 
     def __sub__(self: Self, other: timedelta | relativedelta) -> Self:
-        """Subtract `other` from each date."""
-        return replace(
-            self,
-            train_start=self.train_start - other,
-            train_end=self.train_end - other,
-            forecast_start=self.forecast_start - other,
-            forecast_end=self.forecast_end - other,
-        )
+        """Subtract `other` from each date, with the same rules as for an addition."""
+        return self + -other
