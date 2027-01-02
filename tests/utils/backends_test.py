@@ -183,7 +183,7 @@ def test_to_boundary_converts_datetime64(unit: str) -> None:
     ],
 )
 def test_to_utc_clock_change(value: datetime, expected_utc: datetime) -> None:
-    """Tests the conversion of local times that do not exist, or that occur two times."""
+    """Tests local times that do not exist, or that occur two times."""
     result = to_utc(value.replace(tzinfo=ZoneInfo("Europe/Rome")))
 
     assert result.tzinfo is timezone.utc

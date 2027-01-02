@@ -836,23 +836,25 @@ def test_split_ends_in_repeated_hour(mode: ModeType, backend: Backend) -> None:
 
 ROME = ZoneInfo("Europe/Rome")
 
-_CLOCK_CHANGE_PERIODS = {
+_CLOCK_CHANGE_PERIODS_UTC = {
     "spring": ("2023-03-25 20:00", "2023-03-26 06:00"),
     "autumn": ("2023-10-28 20:00", "2023-10-29 06:00"),
 }
-"""The start and the end in UTC of a period with a clock change in `Europe/Rome`."""
+"""Periods in which the clock changes in `Europe/Rome`."""
 
-_SUB_DAILY_CONFIGS: dict[str, CvKwargs] = {
+_KWARGS_BY_INTERVAL: dict[str, CvKwargs] = {
     "30min": {"frequency": "minutes", "train_size": 120, "forecast_horizon": 30, "gap": 30},
     "15min": {"frequency": "minutes", "train_size": 60, "forecast_horizon": 30, "gap": 45},
     "1h": {"frequency": "hours", "train_size": 1, "forecast_horizon": 1},
 }
-"""The parameters of the splitter for each interval of the data."""
+"""The parameters of the splitter, for each interval between two rows."""
 
 
-def _clock_change_series(start: str, end: str, freq: str, backend: Backend) -> tuple[IntoTimeSeries, IntoTimeSeries]:
+def _clock_change_series(
+    start: str, end: str, interval: str, backend: Backend
+) -> tuple[IntoTimeSeries, IntoTimeSeries]:
     """Return the same instants in UTC and in `Europe/Rome`."""
-    frame = nw.from_dict({"t": pd.Series(pd.date_range(start, end, freq=freq)).to_numpy()}, backend=backend)
+    frame = nw.from_dict({"t": pd.Series(pd.date_range(start, end, freq=interval)).to_numpy()}, backend=backend)
     # Use microseconds, because PyArrow gives a `pandas.Timestamp` for nanoseconds.
     frame = frame.select(nw.col("t").cast(nw.Datetime("us")).dt.replace_time_zone("UTC"))
     utc = frame["t"].to_native()
@@ -862,32 +864,32 @@ def _clock_change_series(start: str, end: str, freq: str, backend: Backend) -> t
     return utc, rome
 
 
-def _rows(splits: Iterable[tuple[NDArray[np.int_], ...]]) -> list[list[list[int]]]:
-    """Return the rows of each train set and of each forecast set."""
+def _rows_by_split(splits: Iterable[tuple[NDArray[np.int_], ...]]) -> list[list[list[int]]]:
+    """Return the train rows and the forecast rows of each split."""
     return [[array.tolist() for array in arrays] for arrays in splits]
 
 
-@pytest.mark.parametrize("season", list(_CLOCK_CHANGE_PERIODS))
-@pytest.mark.parametrize("freq", list(_SUB_DAILY_CONFIGS))
+@pytest.mark.parametrize("season", list(_CLOCK_CHANGE_PERIODS_UTC))
+@pytest.mark.parametrize("interval", list(_KWARGS_BY_INTERVAL))
 def test_sub_daily_splits_match_utc(
-    season: str, freq: str, backend: Backend, mode: ModeType, window: WindowType
+    season: str, interval: str, backend: Backend, mode: ModeType, window: WindowType
 ) -> None:
-    """A clock change has no effect on splits with units shorter than a day."""
-    utc, rome = _clock_change_series(*_CLOCK_CHANGE_PERIODS[season], freq, backend)
+    """A clock change has no effect on sub-daily splits."""
+    utc, rome = _clock_change_series(*_CLOCK_CHANGE_PERIODS_UTC[season], interval, backend)
     index = np.arange(len(utc))
-    kwargs: CvKwargs = {**_SUB_DAILY_CONFIGS[freq], "mode": mode, "window": window}
+    kwargs: CvKwargs = {**_KWARGS_BY_INTERVAL[interval], "mode": mode, "window": window}
     cv = TimeBasedSplit(**kwargs)
 
-    result = _rows(cv.split(index, time_series=rome))
+    result = _rows_by_split(cv.split(index, time_series=rome))
 
     assert all(train and not set(train) & set(forecast) for train, forecast in result)
-    assert result == _rows(cv.split(index, time_series=utc))
-    assert _rows(TimeBasedCVSplitter(time_series=rome, **kwargs).split()) == result
+    assert result == _rows_by_split(cv.split(index, time_series=utc))
+    assert _rows_by_split(TimeBasedCVSplitter(time_series=rome, **kwargs).split()) == result
 
     start, end = (
-        pd.Timestamp(bound, tz="UTC").to_pydatetime().astimezone(ROME) for bound in _CLOCK_CHANGE_PERIODS[season]
+        pd.Timestamp(bound, tz="UTC").to_pydatetime().astimezone(ROME) for bound in _CLOCK_CHANGE_PERIODS_UTC[season]
     )
-    assert _rows(cv.split(index, time_series=rome, start_dt=start, end_dt=end)) == result
+    assert _rows_by_split(cv.split(index, time_series=rome, start_dt=start, end_dt=end)) == result
     assert cv.n_splits_of(start_dt=start, end_dt=end) == len(result)
 
     for _, state in cv.split(index, time_series=rome, return_splitstate=True):
@@ -897,19 +899,19 @@ def test_sub_daily_splits_match_utc(
 
 
 def test_sub_daily_end_before_repeated_hour(mode: ModeType, backend: Backend) -> None:
-    """The splits do not include the second occurrence of an hour if `end_dt` is the end of the first occurrence."""
+    """The splits stop at the first occurrence of an hour if `end_dt` is its end."""
     _, rome = _clock_change_series("2023-10-28 20:00", "2023-10-29 06:00", "30min", backend)
     end = datetime(2023, 10, 29, 2, 59, 59, 999_999, tzinfo=ROME, fold=0)
     cv = TimeBasedSplit(frequency="hours", train_size=1, forecast_horizon=3, mode=mode)
 
-    forecasts = [forecast for _, forecast in _rows(cv.split(np.arange(21), time_series=rome, end_dt=end))]
+    forecasts = [forecast for _, forecast in _rows_by_split(cv.split(np.arange(21), time_series=rome, end_dt=end))]
 
     assert max(row for forecast in forecasts for row in forecast) == 9  # noqa: PLR2004
 
 
 @pytest.mark.parametrize(("backend_name", "hours"), [("pandas", 24), ("polars", 23), ("pyarrow", 23)])
 def test_daily_splits_keep_length_of_day(backend_name: Backend, hours: int) -> None:
-    """With `pandas.Timestamp` bounds a day is always 24 hours. With `datetime` bounds it follows the local clock."""
+    """A day is 24 hours for `pandas.Timestamp` bounds, and follows the local clock for `datetime` bounds."""
     _, rome = _clock_change_series("2023-03-24 23:00", "2023-03-29 22:00", "1h", backend_name)
     cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1)
 
@@ -919,7 +921,7 @@ def test_daily_splits_keep_length_of_day(backend_name: Backend, hours: int) -> N
 
 
 def test_monthly_splits_follow_local_clock(backend: Backend) -> None:
-    """Monthly splits start at the same local time before and after a clock change, for each type of bound."""
+    """Monthly splits start at the same local time before and after a clock change."""
     _, rome = _clock_change_series("2023-01-31 23:00", "2023-05-31 22:00", "1h", backend)
     cv = TimeBasedSplit(frequency="months", train_size=1, forecast_horizon=1)
 
@@ -934,27 +936,27 @@ def test_monthly_splits_follow_local_clock(backend: Backend) -> None:
 
 
 def test_daily_splits_end_in_repeated_hour() -> None:
-    """A daily split can start in a repeated hour, also if its local time is later than the local time of the end."""
+    """A daily split can start in a repeated hour, at a local time later than the end of the period."""
     _, rome = _clock_change_series("2023-10-27 00:30", "2023-10-29 01:15", "15min", "polars")
     cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1)
 
-    forecasts = [forecast for _, forecast in _rows(cv.split(np.arange(len(rome)), time_series=rome))]
+    forecasts = [forecast for _, forecast in _rows_by_split(cv.split(np.arange(len(rome)), time_series=rome))]
 
     # The last split starts at the first 02:30, and the data ends at the second 02:15.
     assert forecasts == [list(range(96, 192)), [192, 193, 194, 195]]
 
 
 def test_n_splits_of_repeated_hour() -> None:
-    """The order of the bounds is the order of the instants, and not the order of the local times."""
-    first, second = (
+    """`n_splits_of` checks the order of the instants, and not of the local times."""
+    first_occurrence, second_occurrence = (
         datetime(2023, 10, 29, 2, 45, tzinfo=ROME, fold=0),
         datetime(2023, 10, 29, 2, 15, tzinfo=ROME, fold=1),
     )
     cv = TimeBasedSplit(frequency="minutes", train_size=10, forecast_horizon=10)
 
-    assert cv.n_splits_of(start_dt=first, end_dt=second) == 3  # noqa: PLR2004
+    assert cv.n_splits_of(start_dt=first_occurrence, end_dt=second_occurrence) == 3  # noqa: PLR2004
     with pytest.raises(ValueError, match=r"`start_dt` must be before `end_dt`."):
-        cv.n_splits_of(start_dt=second, end_dt=first)
+        cv.n_splits_of(start_dt=second_occurrence, end_dt=first_occurrence)
 
 
 def test_daily_splits_start_in_repeated_hour(window: WindowType) -> None:

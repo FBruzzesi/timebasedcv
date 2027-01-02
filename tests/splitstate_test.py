@@ -112,15 +112,15 @@ def test_splitstate_invalid(
 
 
 def test_splitstate_repeated_hour() -> None:
-    """The order of the instants is important, and not the order of the local times."""
+    """`SplitState` checks the order of the instants, and not of the local times."""
     rome = ZoneInfo("Europe/Rome")
     start, end = datetime(2023, 10, 28, tzinfo=rome), datetime(2023, 10, 30, tzinfo=rome)
-    first = datetime(2023, 10, 29, 2, 45, tzinfo=rome, fold=0)
-    second = datetime(2023, 10, 29, 2, 15, tzinfo=rome, fold=1)
+    first_occurrence = datetime(2023, 10, 29, 2, 45, tzinfo=rome, fold=0)
+    second_occurrence = datetime(2023, 10, 29, 2, 15, tzinfo=rome, fold=1)
 
-    assert SplitState(start, first, second, end).forecast_start is second
+    assert SplitState(start, first_occurrence, second_occurrence, end).forecast_start is second_occurrence
     with pytest.raises(ValueError, match="must be ordered"):
-        SplitState(start, second, first, end)
+        SplitState(start, second_occurrence, first_occurrence, end)
 
 
 def test_splitstate_pickle_and_copy() -> None:
