@@ -65,17 +65,15 @@ _ArrayT1 = TypeVar("_ArrayT1", bound="IntoArray")
 _ArrayT2 = TypeVar("_ArrayT2", bound="IntoArray")
 _ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
 
-_DateT = TypeVar("_DateT", bound=date)
 
-
-def _to_time_zone(value: _DateT, time_zone: tzinfo | None) -> _DateT:
+def _to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike:
     """Convert a `datetime` to `time_zone`. Return `value` unchanged if `time_zone` is `None`."""
     if isinstance(value, datetime) and time_zone is not None:
         return value.astimezone(time_zone)
     return value
 
 
-def _to_exclusive_end(inclusive_end: _DateT) -> _DateT:
+def _to_exclusive_end(inclusive_end: DateTimeLike) -> DateTimeLike:
     """Return the next day for a plain `date`, or the next microsecond for a `datetime`."""
     if isinstance(inclusive_end, datetime):
         # Add in UTC, because the next microsecond can be on the other side of a clock change.

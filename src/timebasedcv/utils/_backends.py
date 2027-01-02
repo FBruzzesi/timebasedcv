@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
-    from timebasedcv._typing import IntoArray, IntoTimeSeries, Mask
+    from timebasedcv._typing import DateTimeLike, IntoArray, IntoTimeSeries, Mask
 
 __all__ = (
     "align_bounds",
@@ -29,7 +29,6 @@ __all__ = (
 )
 
 SeriesT = TypeVar("SeriesT")
-DateT = TypeVar("DateT", bound=date)
 
 
 def wrap_array(array: IntoArray) -> MaskIndexable:
@@ -123,7 +122,7 @@ def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
     return midnight.replace(tzinfo=tz)
 
 
-def to_utc(value: DateT) -> DateT:
+def to_utc(value: DateTimeLike) -> DateTimeLike:
     """Convert `value` to UTC. Return a plain `date` and a `datetime` without a time zone unchanged.
 
     Use this function to compare two bounds. Python ignores the UTC offset when the bounds have the same `tzinfo`, so a
