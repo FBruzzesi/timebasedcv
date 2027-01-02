@@ -4,6 +4,7 @@ from contextlib import nullcontext as does_not_raise
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, TypeAlias, TypedDict, get_args
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import dask.array as da
 import narwhals.stable.v2 as nw
@@ -16,11 +17,12 @@ from dateutil.relativedelta import relativedelta
 
 from tests.conftest import _ARRAY_CONSTRUCTORS
 from timebasedcv import ExpandingTimeSplit, RollingTimeSplit, TimeBasedSplit
-from timebasedcv._typing import FrequencyUnit
+from timebasedcv._typing import FrequencyUnit, IntoArray
 from timebasedcv.core import _DELTA_FACTORIES, _CoreTimeBasedSplit
 from timebasedcv.sklearn import TimeBasedCVSplitter
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from contextlib import AbstractContextManager
 
     from numpy.typing import NDArray
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 
     from tests.conftest import ArrayConstructor, Backend, CvKwargs, GeneratedTestData
     from timebasedcv import SplitState
-    from timebasedcv._typing import IntoArray, IntoTimeSeries, ModeType, WindowType
+    from timebasedcv._typing import IntoTimeSeries, ModeType, WindowType
 
     def check_public_types(cv: TimeBasedSplit, frame: pl.DataFrame, series: pl.Series, ts: pd.Timestamp) -> None:
         """Check the types that users get. Only type checkers use this function, and the tests do not call it."""
@@ -832,6 +834,139 @@ def test_split_ends_in_repeated_hour(mode: ModeType, backend: Backend) -> None:
     assert max(forecast.max() for _, forecast in splits if len(forecast)) == len(utc) - 1
 
 
+ROME = ZoneInfo("Europe/Rome")
+
+_CLOCK_CHANGE_PERIODS_UTC = {
+    "spring": ("2023-03-25 20:00", "2023-03-26 06:00"),
+    "autumn": ("2023-10-28 20:00", "2023-10-29 06:00"),
+}
+"""Periods in which the clock changes in `Europe/Rome`."""
+
+_KWARGS_BY_INTERVAL: dict[str, CvKwargs] = {
+    "30min": {"frequency": "minutes", "train_size": 120, "forecast_horizon": 30, "gap": 30},
+    "15min": {"frequency": "minutes", "train_size": 60, "forecast_horizon": 30, "gap": 45},
+    "1h": {"frequency": "hours", "train_size": 1, "forecast_horizon": 1},
+}
+"""The parameters of the splitter, for each interval between two rows."""
+
+
+def _clock_change_series(
+    start: str, end: str, interval: str, backend: Backend
+) -> tuple[IntoTimeSeries, IntoTimeSeries]:
+    """Return the same instants in UTC and in `Europe/Rome`."""
+    frame = nw.from_dict({"t": pd.Series(pd.date_range(start, end, freq=interval)).to_numpy()}, backend=backend)
+    # Use microseconds, because PyArrow gives a `pandas.Timestamp` for nanoseconds.
+    frame = frame.select(nw.col("t").cast(nw.Datetime("us")).dt.replace_time_zone("UTC"))
+    utc = frame["t"].to_native()
+    rome = frame.select(nw.col("t").dt.convert_time_zone("Europe/Rome"))["t"].to_native()
+    assert isinstance(utc, IntoArray)
+    assert isinstance(rome, IntoArray)
+    return utc, rome
+
+
+def _rows_by_split(splits: Iterable[tuple[NDArray[np.int_], ...]]) -> list[list[list[int]]]:
+    """Return the train rows and the forecast rows of each split."""
+    return [[array.tolist() for array in arrays] for arrays in splits]
+
+
+@pytest.mark.parametrize("season", list(_CLOCK_CHANGE_PERIODS_UTC))
+@pytest.mark.parametrize("interval", list(_KWARGS_BY_INTERVAL))
+def test_sub_daily_splits_match_utc(
+    season: str, interval: str, backend: Backend, mode: ModeType, window: WindowType
+) -> None:
+    """A clock change has no effect on sub-daily splits."""
+    utc, rome = _clock_change_series(*_CLOCK_CHANGE_PERIODS_UTC[season], interval, backend)
+    index = np.arange(len(utc))
+    kwargs: CvKwargs = {**_KWARGS_BY_INTERVAL[interval], "mode": mode, "window": window}
+    cv = TimeBasedSplit(**kwargs)
+
+    result = _rows_by_split(cv.split(index, time_series=rome))
+
+    assert all(train and not set(train) & set(forecast) for train, forecast in result)
+    assert result == _rows_by_split(cv.split(index, time_series=utc))
+    assert _rows_by_split(TimeBasedCVSplitter(time_series=rome, **kwargs).split()) == result
+
+    start, end = (
+        pd.Timestamp(bound, tz="UTC").to_pydatetime().astimezone(ROME) for bound in _CLOCK_CHANGE_PERIODS_UTC[season]
+    )
+    assert _rows_by_split(cv.split(index, time_series=rome, start_dt=start, end_dt=end)) == result
+    assert cv.n_splits_of(start_dt=start, end_dt=end) == len(result)
+
+    for _, state in cv.split(index, time_series=rome, return_splitstate=True):
+        for bound in (state.train_start, state.train_end, state.forecast_start, state.forecast_end):
+            assert isinstance(bound, datetime)
+            assert str(bound.tzinfo) == "Europe/Rome"
+
+
+def test_sub_daily_end_before_repeated_hour(mode: ModeType, backend: Backend) -> None:
+    """The splits stop at the first occurrence of an hour if `end_dt` is its end."""
+    _, rome = _clock_change_series("2023-10-28 20:00", "2023-10-29 06:00", "30min", backend)
+    end = datetime(2023, 10, 29, 2, 59, 59, 999_999, tzinfo=ROME, fold=0)
+    cv = TimeBasedSplit(frequency="hours", train_size=1, forecast_horizon=3, mode=mode)
+
+    forecasts = [forecast for _, forecast in _rows_by_split(cv.split(np.arange(21), time_series=rome, end_dt=end))]
+
+    assert max(row for forecast in forecasts for row in forecast) == 9  # noqa: PLR2004
+
+
+@pytest.mark.parametrize(("backend_name", "hours"), [("pandas", 24), ("polars", 23), ("pyarrow", 23)])
+def test_daily_splits_keep_length_of_day(backend_name: Backend, hours: int) -> None:
+    """A day is 24 hours for `pandas.Timestamp` bounds, and follows the local clock for `datetime` bounds."""
+    _, rome = _clock_change_series("2023-03-24 23:00", "2023-03-29 22:00", "1h", backend_name)
+    cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1)
+
+    _, forecast = next(cv.split(np.arange(len(rome)), time_series=rome))
+
+    assert len(forecast) == hours
+
+
+def test_monthly_splits_follow_local_clock(backend: Backend) -> None:
+    """Monthly splits start at the same local time before and after a clock change."""
+    _, rome = _clock_change_series("2023-01-31 23:00", "2023-05-31 22:00", "1h", backend)
+    cv = TimeBasedSplit(frequency="months", train_size=1, forecast_horizon=1)
+
+    splits = cv.split(np.arange(len(rome)), time_series=rome, return_splitstate=True)
+
+    assert [state.forecast_start.isoformat() for _, state in splits] == [
+        "2023-03-01T00:00:00+01:00",
+        "2023-04-01T00:00:00+02:00",
+        "2023-05-01T00:00:00+02:00",
+        "2023-06-01T00:00:00+02:00",
+    ]
+
+
+def test_daily_splits_end_in_repeated_hour() -> None:
+    """A daily split can start in a repeated hour, at a local time later than the end of the period."""
+    _, rome = _clock_change_series("2023-10-27 00:30", "2023-10-29 01:15", "15min", "polars")
+    cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1)
+
+    forecasts = [forecast for _, forecast in _rows_by_split(cv.split(np.arange(len(rome)), time_series=rome))]
+
+    # The last split starts at the first 02:30, and the data ends at the second 02:15.
+    assert forecasts == [list(range(96, 192)), [192, 193, 194, 195]]
+
+
+def test_n_splits_of_repeated_hour() -> None:
+    """`n_splits_of` checks the order of the instants, and not of the local times."""
+    first_occurrence, second_occurrence = (
+        datetime(2023, 10, 29, 2, 45, tzinfo=ROME, fold=0),
+        datetime(2023, 10, 29, 2, 15, tzinfo=ROME, fold=1),
+    )
+    cv = TimeBasedSplit(frequency="minutes", train_size=10, forecast_horizon=10)
+
+    assert cv.n_splits_of(start_dt=first_occurrence, end_dt=second_occurrence) == 3  # noqa: PLR2004
+    with pytest.raises(ValueError, match=r"`start_dt` must be before `end_dt`."):
+        cv.n_splits_of(start_dt=second_occurrence, end_dt=first_occurrence)
+
+
+def test_daily_splits_start_in_repeated_hour(window: WindowType) -> None:
+    """A train set cannot start at the first 02:20 if the period starts at the second 02:15."""
+    start, end = datetime(2023, 10, 29, 2, 15, tzinfo=ROME, fold=1), datetime(2023, 10, 31, 2, 20, tzinfo=ROME)
+    cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1, window=window, mode="backward")
+
+    assert cv.n_splits_of(start_dt=start, end_dt=end) == 0
+
+
 def test_n_splits_of_bounds_of_different_types(base_kwargs: CvKwargs) -> None:
     """`n_splits_of` accepts bounds of different types without a time series."""
     cv = TimeBasedSplit(**base_kwargs)
@@ -1062,3 +1197,14 @@ def test_split_polars_with_return_splitstate() -> None:
         assert isinstance(forecast, pl.Series)
         assert split_state.train_start <= split_state.train_end
         assert split_state.forecast_start <= split_state.forecast_end
+
+
+def test_daily_splits_end_before_skipped_hour() -> None:
+    """Backward daily splits keep the local time of the end, also if the clock goes forward at that time."""
+    start, end = datetime(2023, 3, 23, tzinfo=ROME), datetime(2023, 3, 26, 1, 59, 59, 999_999, tzinfo=ROME)
+    cv = TimeBasedSplit(frequency="days", train_size=1, forecast_horizon=1, mode="backward")
+
+    assert [state.forecast_start.isoformat() for state in cv._splits_from_period(start, end)] == [
+        "2023-03-25T02:00:00+01:00",
+        "2023-03-24T02:00:00+01:00",
+    ]

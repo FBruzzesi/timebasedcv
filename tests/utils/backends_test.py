@@ -4,6 +4,7 @@ import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 import narwhals.stable.v2 as nw
 import numpy as np
@@ -16,6 +17,7 @@ from timebasedcv.utils._backends import (
     filter_array,
     period_mask,
     to_boundary,
+    to_utc,
     wrap_array,
     wrap_time_series,
 )
@@ -170,6 +172,37 @@ def test_to_boundary_rejects_non_date_like(value: object) -> None:
 def test_to_boundary_converts_datetime64(unit: str) -> None:
     """Tests that a `numpy.datetime64` becomes a `datetime`, for each time unit."""
     assert to_boundary(np.datetime64("2023-01-01").astype(f"datetime64[{unit}]")) == datetime(2023, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_utc"),
+    [
+        (datetime(2023, 3, 26, 2, 30), datetime(2023, 3, 26, 1, 30)),  # This local time does not exist.
+        (datetime(2023, 10, 29, 2, 30, fold=0), datetime(2023, 10, 29, 0, 30)),
+        (datetime(2023, 10, 29, 2, 30, fold=1), datetime(2023, 10, 29, 1, 30)),
+    ],
+)
+def test_to_utc_clock_change(value: datetime, expected_utc: datetime) -> None:
+    """Tests local times that do not exist, or that occur two times."""
+    result = to_utc(value.replace(tzinfo=ZoneInfo("Europe/Rome")))
+
+    assert result.tzinfo is timezone.utc
+    assert result.replace(tzinfo=None) == expected_utc
+
+
+@pytest.mark.parametrize("value", [date(2023, 1, 1), datetime(2023, 1, 1), pd.Timestamp(2023, 1, 1)])
+def test_to_utc_without_time_zone(value: date) -> None:
+    """Tests that a value without a time zone does not change."""
+    assert to_utc(value) is value
+
+
+def test_to_utc_keeps_timestamp() -> None:
+    """Tests that a `pandas.Timestamp` keeps its type and its nanoseconds."""
+    result = to_utc(pd.Timestamp("2023-01-01 01:00:00.000000001", tz="Europe/Rome"))
+
+    assert type(result) is pd.Timestamp
+    assert result == pd.Timestamp("2023-01-01 00:00:00.000000001", tz="UTC")
+    assert result.nanosecond == 1
 
 
 def test_period_mask_keeps_nanoseconds() -> None:

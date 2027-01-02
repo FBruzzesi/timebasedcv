@@ -19,12 +19,14 @@ from timebasedcv.utils._backends import (
     period_bounds,
     period_mask,
     to_boundary,
+    to_utc,
     wrap_array,
     wrap_time_series,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable, Generator
+    from datetime import tzinfo
     from typing import Final
 
     from typing_extensions import Self
@@ -63,14 +65,22 @@ _ArrayT1 = TypeVar("_ArrayT1", bound="IntoArray")
 _ArrayT2 = TypeVar("_ArrayT2", bound="IntoArray")
 _ArrayT3 = TypeVar("_ArrayT3", bound="IntoArray")
 
-_DateT = TypeVar("_DateT", bound=date)
+
+def _to_time_zone(value: DateTimeLike, time_zone: tzinfo | None) -> DateTimeLike:
+    """Convert `value` to `time_zone`. Return it unchanged if it is a plain `date` or if `time_zone` is `None`."""
+    if isinstance(value, datetime) and time_zone is not None:
+        return value.astimezone(time_zone)
+    return value
 
 
-def _to_exclusive_end(inclusive_end: _DateT) -> _DateT:
+def _to_exclusive_end(inclusive_end: DateTimeLike) -> DateTimeLike:
     """Return the next day for a plain `date`, or the next microsecond for a `datetime`."""
     if isinstance(inclusive_end, datetime):
-        # Addition removes `fold`, which identifies the second occurrence of a repeated hour.
-        return (inclusive_end + relativedelta(microseconds=1)).replace(fold=inclusive_end.fold)
+        one_microsecond = relativedelta(microseconds=1)
+        next_instant = to_utc(inclusive_end) + one_microsecond
+        # Keep the local time if it is the same instant. In spring, 02:00 would become 03:00 on all the earlier days.
+        local_end = inclusive_end + one_microsecond
+        return local_end if to_utc(local_end) == next_instant else _to_time_zone(next_instant, inclusive_end.tzinfo)
     return inclusive_end + relativedelta(days=1)
 
 
@@ -237,13 +247,17 @@ class _CoreTimeBasedSplit:
         Returns:
             A generator of `SplitState` objects.
         """
-        if time_start >= time_end:
+        if to_utc(time_start) >= to_utc(time_end):
             msg = "`time_start` must be before `time_end`."
             raise ValueError(msg)
 
+        time_zone: tzinfo | None = None
         # A `date` plus some hours is a `datetime`, and a split cannot contain the two types.
         if self.frequency_ in _SUB_DAILY_FREQUENCIES:
             time_start, time_end = bounds_to_datetime(time_start, time_end)
+            # Python adds time by local clock, so the splits overlap when the clock changes. UTC has no clock changes.
+            time_zone = time_start.tzinfo if isinstance(time_start, datetime) else None
+            time_start, time_end = to_utc(time_start), to_utc(time_end)
 
         is_rolling_window = self.window_ == "rolling"
 
@@ -272,11 +286,17 @@ class _CoreTimeBasedSplit:
         # Do not check the size of a rolling window, because it is constant. Short months can make the train period some
         # days shorter than `train_delta`, and a check would then stop the loop too early.
         while (
-            (forecast_start <= time_end)
-            and (train_start >= time_start)
-            and (is_rolling_window or train_start <= train_end + train_delta)
+            (to_utc(forecast_start) <= to_utc(time_end))
+            and (to_utc(train_start) >= to_utc(time_start))
+            and (is_rolling_window or to_utc(train_start) <= to_utc(train_end + train_delta))
         ):
-            yield SplitState(train_start, train_end, forecast_start, forecast_end)
+            # Polars rejects bounds that are not in the time zone of the series.
+            yield SplitState(
+                _to_time_zone(train_start, time_zone),
+                _to_time_zone(train_end, time_zone),
+                _to_time_zone(forecast_start, time_zone),
+                _to_time_zone(forecast_end, time_zone),
+            )
 
             # Move to the next split
             train_start = train_start + stride_delta if is_rolling_window else train_start
@@ -324,7 +344,7 @@ class _CoreTimeBasedSplit:
             msg = "Either `time_series` or (`start_dt`, `end_dt`) pair must be provided."
             raise ValueError(msg)
 
-        if has_both_bounds and time_start >= time_end:
+        if has_both_bounds and to_utc(time_start) >= to_utc(time_end):
             msg = "`start_dt` must be before `end_dt`."
             raise ValueError(msg)
 
@@ -596,10 +616,10 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             time_start, time_end = bounds_to_datetime(time_start, time_end)
         exclusive_end = _to_exclusive_end(time_end)
 
-        for split in self._splits_from_period(time_start, time_end):
-            train_mask = period_mask(loaded_time_series, split.train_start, split.train_end)
+        for split_state in self._splits_from_period(time_start, time_end):
+            train_mask = period_mask(loaded_time_series, split_state.train_start, split_state.train_end)
             forecast_mask = period_mask(
-                loaded_time_series, split.forecast_start, min(split.forecast_end, exclusive_end)
+                loaded_time_series, split_state.forecast_start, min(split_state.forecast_end, exclusive_end, key=to_utc)
             )
 
             train_forecast_arrays = tuple(
@@ -609,7 +629,7 @@ class TimeBasedSplit(_CoreTimeBasedSplit):
             )
 
             if return_splitstate:
-                yield train_forecast_arrays, split
+                yield train_forecast_arrays, split_state
             else:
                 yield train_forecast_arrays
 

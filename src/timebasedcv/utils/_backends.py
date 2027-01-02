@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 from typing import TYPE_CHECKING, TypeGuard, TypeVar
 
 import narwhals.stable.v2 as nw
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
-    from timebasedcv._typing import IntoArray, IntoTimeSeries, Mask
+    from timebasedcv._typing import DateTimeLike, IntoArray, IntoTimeSeries, Mask
 
 __all__ = (
     "align_bounds",
@@ -23,6 +23,7 @@ __all__ = (
     "period_bounds",
     "period_mask",
     "to_boundary",
+    "to_utc",
     "wrap_array",
     "wrap_time_series",
 )
@@ -114,11 +115,21 @@ def _to_datetime(value: date, *, timezone_of: date | None = None) -> datetime:
     if isinstance(value, datetime):
         return value
 
-    timezone = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
+    time_zone = timezone_of.tzinfo if isinstance(timezone_of, datetime) else None
     midnight = datetime.combine(value, time.min)
-    if isinstance(timezone, PytzTimezone):
-        return timezone.localize(midnight)
-    return midnight.replace(tzinfo=timezone)
+    if isinstance(time_zone, PytzTimezone):
+        return time_zone.localize(midnight)
+    return midnight.replace(tzinfo=time_zone)
+
+
+def to_utc(value: DateTimeLike) -> DateTimeLike:
+    """Convert `value` to UTC. Return it unchanged if it has no time zone.
+
+    Compare bounds in UTC: if they have the same `tzinfo`, Python ignores the offset, which is wrong in a repeated hour.
+    """
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.astimezone(timezone.utc)
+    return value
 
 
 def align_bounds(start: date, end: date) -> tuple[date, date]:
